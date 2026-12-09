@@ -55,3 +55,5 @@ export * from "./smartgateway-exec.js";
 export * from "./capacity-scout.js";
 
 export * from "./model-market.js";
+
+export * from "./subscription-yield.js";
