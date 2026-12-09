@@ -23,6 +23,8 @@ import { parseGatewayConfig, SmartGateway, startSmartGateway, type GatewayRoute 
 import { endpointsFor, executeWithFallback, resolvePrimary, executeSelectedMagpie } from "./smartgateway-exec.js";
 import type { MagpieTarget } from "./smartgateway.js";
 
+import { parseAntigravityUsage, parseCodexObservation, rankSubscriptionRoutes } from "./subscription-yield.js";
+
 const root = process.cwd();
 const registry = new CapabilityRegistry(join(root, ".jevrouter", "capabilities"));
 
@@ -39,12 +41,42 @@ async function main(): Promise<void> {
     if (command === "serve-mcp") return await serveMcp(rest);
     if (command === "agent") return await agent(rest);
     if (command === "compute") return await compute(rest);
+    if (command === "subscription") return await subscription(rest);
     if (command === "gateway") return await gateway(rest);
     printHelp();
   } catch (error) {
     console.error(`jevrouter: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   }
+}
+
+async function subscription(args: string[]): Promise<void> {
+  const [subcommand, ...rest] = args;
+  if (subcommand === "rank") {
+    const file = option(rest,"--input");
+    if (!file) throw new Error("--input required");
+    const input = JSON.parse(await readFile(file,"utf8"));
+    const result = rankSubscriptionRoutes(input);
+    console.log(JSON.stringify(result,null,2));
+    if (result.status !== "candidate") process.exitCode = 2;
+    return;
+  }
+  if (subcommand === "observe") {
+    const codex = option(rest,"--codex"), agy = option(rest,"--antigravity");
+    const at = Number(option(rest,"--observed-at"));
+    if ((!codex && !agy) || (agy && (!Number.isFinite(at) || at <= 0)))
+      throw new Error("usage: subscription observe --codex <snapshot> --antigravity <usage-json> --observed-at <unix seconds>");
+    const pools = [];
+    if (codex) {
+      const pool = parseCodexObservation(JSON.parse(await readFile(codex,"utf8")));
+      if (pool) pools.push(pool);
+    }
+    if (agy) pools.push(...parseAntigravityUsage(JSON.parse(await readFile(agy,"utf8")),at));
+    console.log(JSON.stringify({schema:"jevrouter.subscription-pools.v1",authority:"none",pools},null,2));
+    if (!pools.length) process.exitCode = 2;
+    return;
+  }
+  throw new Error("usage: subscription observe|rank");
 }
 
 async function compute(args: string[]): Promise<void> {
@@ -438,6 +470,8 @@ Commands:
   agent start --agent codex|claude|cursor [--request "..."]  check Jev, install Skill, launch host
   agent doctor [--agent codex|claude|cursor|all] [--live]   configuration check; optional real Jev probe
   gateway magpie-run --decision <route-result.json> --targets <targets.json> --request "..." [--max-tokens 256]
+  subscription observe --codex <snapshot> --antigravity <usage-json> --observed-at <unix seconds>
+  subscription rank --input <request.json>  decision-only independent quota fallback
   compute forecast --snapshot <file.json> [--periods 7] [--counterfactual]  scenario-only network forecast
   compute place --snapshot <file.json> --origin <region> --units <CU> [--period 0] [--allowed eu,no] [--max-latency-ms 80] [--max-unit-price 2]
   compute backtest --snapshot <file.json> --observations <holdout.json> [--periods 7]  compare to observed and naive baseline

@@ -358,3 +358,25 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for dev set
 ## License
 
 [MIT](LICENSE).
+
+### Intelligence Yield: subscription quota routing
+
+World Commander persists a job's objective and checkpoint; JevRouter ranks
+independent quota pools using measured task fit, remaining allowance in **both**
+quota windows, and explicit billing evidence. Antigravity's Gemini and
+Claude/GPT groups are separate pools; models inside each group share allowance.
+
+```sh
+agy usage --json > /tmp/agy-usage.json
+node dist/cli.js subscription observe --antigravity /tmp/agy-usage.json --observed-at "$(date +%s)"
+node dist/cli.js subscription rank --input /path/to/measured-request.json
+```
+
+The optional `--codex` input is a sanitized World Commander/Factory quota
+observation, not a credentials file. The observer deliberately does not infer
+included-only Antigravity billing from quota metadata. Route inputs require
+explicit approval and confirmed included-only billing; unknown or stale
+observations and missing measured task fit abstain. Rank output is advisory,
+not an execution permit or an API spending authorization. The caller must
+reserve shared capacity, maintain its checkpoints and independently verify
+outcomes. See [World Commander Intelligence Yield](https://github.com/rrglab/world-commander).
