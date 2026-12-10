@@ -469,7 +469,11 @@ Commands:
   agent setup [--agent codex|claude|cursor|all] [--provider typesafe|openrouter] [--skip-check] [--with-mcp]
   agent start --agent codex|claude|cursor [--request "..."]  check Jev, install Skill, launch host
   agent doctor [--agent codex|claude|cursor|all] [--live]   configuration check; optional real Jev probe
+  gateway serve --config <file.json> [--port 8797] [--ledger <file>]
+  gateway run --config <file.json> --base <url> --request "..." [--route <route>]
+       [--max-cost <usd>] [--min-quality <score>] [--order name,name] [--max-tokens 256] [--temperature 0]
   gateway magpie-run --decision <route-result.json> --targets <targets.json> --request "..." [--max-tokens 256]
+  gateway ledger --path <ledger.jsonl>
   subscription observe --codex <snapshot> --antigravity <usage-json> --observed-at <unix seconds>
   subscription rank --input <request.json>  decision-only independent quota fallback
   compute forecast --snapshot <file.json> [--periods 7] [--counterfactual]  scenario-only network forecast

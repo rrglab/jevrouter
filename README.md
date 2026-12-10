@@ -23,7 +23,7 @@ The demo returns a labelled decision-only JSON result; no API key is needed. Thi
 
 **Faster agent decisions.** Models, subagents, skills, MCP tools, CLIs and plugins become one candidate set — Jev answers one typed Choice question, JevRouter enforces availability, permissions, risk and confirmation around it.
 
-[![CI](https://github.com/BillionsBobby/JevRouter/actions/workflows/ci.yml/badge.svg)](https://github.com/BillionsBobby/JevRouter/actions/workflows/ci.yml)
+[![Upstream CI](https://github.com/BillionsBobby/JevRouter/actions/workflows/ci.yml/badge.svg)](https://github.com/BillionsBobby/JevRouter/actions/workflows/ci.yml)
 [![Website](https://img.shields.io/badge/website-jevrouter.co-blue)](https://www.jevrouter.co/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Node.js ≥ 20](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=node.js&logoColor=white)](package.json)
@@ -42,7 +42,7 @@ Agents waste reasoning tokens on a question a fast decision model answers better
 
 The key contract is simple: **Jev owns the decision probabilities; JevRouter owns availability, permissions, risk and confirmation.** Router fields live under `router`, while the original `probabilities`, `confidence`, and complete provider response remain intact. Filtered candidates are never re-normalized.
 
-- **Decision-only by default** — nothing executes implicitly; medium/high/critical capabilities require confirmation.
+- **Decision-only routing** — routing does not execute the selected capability; medium/high/critical capabilities require confirmation. Explicit gateway commands execute inference, and `agent start` launches a host process.
 - **One call or a plan** — `route` answers one question; `plan` answers "which capability handles step 1..N" with serial, batch, and decomposed strategies.
 - **Every surface** — models, subagents, Skills, MCP tools, CLIs, DSH plugins share one routing contract.
 - **Receipts by default** — append-only decision/plan files with provenance hashes; what was decided, why, and at what confidence is always auditable.
@@ -111,7 +111,7 @@ All example amounts are synthetic. The result distinguishes scenarios from unver
 
 ## Benchmark
 
-First-5 tool-call prediction on 10 Toolathlon tasks (real tool inventories from 9 live MCP servers, Jev `typesafe/jev-1.13-20260917` vs DeepSeek V4.1 Flash):
+Upstream measurements (not measured on the rrglab fork): first-5 tool-call prediction on 10 Toolathlon tasks (real tool inventories from 9 live MCP servers, Jev `typesafe/jev-1.13-20260917` vs DeepSeek V4.1 Flash):
 
 | Metric | Jev serial | Jev decompose + thread | DeepSeek V4.1 Flash |
 |---|---|---|---|
@@ -234,7 +234,9 @@ Strategy knobs: `sequence: "beam"` + `diversity_penalty` (joint sequence search 
 | CLI | `route`, `plan`, `discover`, `decision show`, `serve`, `agent` | stdout is one JSON object; exit 0 = selected, 2 = review/no-decision, 1 = error |
 | SDK | `route()`, `plan()` | candidates inline or from the local registry |
 | HTTP | `serve --port 8787` | `POST /route`, `GET /capabilities`, `GET /health` |
-| MCP | `serve-mcp` | one `jev_route` tool for MCP-native agents; never executes implicitly |
+| MCP | `serve-mcp` | one `jev_route` tool for MCP-native agents; the caller executes selected capabilities |
+| CLI (execution) | `gateway serve/run/magpie-run` | configured inference forwarding; explicit invocation |
+| CLI (observation) | `gateway ledger`, `compute scout`, `subscription observe/rank` | ledger reporting, read-only observations or advisory ranking; no purchasing authority |
 
 `route --stdin` accepts a JSON `{request, context?, candidates, input?, actor_permissions?}` object; `--candidates`/`--candidates-file` take JSON/YAML arrays or `{candidates: [...]}`. The same inputs work for `plan`.
 
@@ -304,7 +306,7 @@ When Jev selects a filtered candidate, the router can choose the highest-probabi
 
 ## Security posture
 
-- Decision-only is the only mode; no CLI, Skill, MCP or DSH action runs implicitly.
+- The routing commands select capabilities without invoking them. Explicit `gateway serve/run/magpie-run` commands forward inference requests; `agent start` launches the configured host. These are execution paths, not decision-only operations.
 - Medium/high/critical capabilities require confirmation by default.
 - Missing permissions, unavailable capabilities and disallowed risk levels are hard filters.
 - API keys are read from environment variables and never written to manifests or decision files.
