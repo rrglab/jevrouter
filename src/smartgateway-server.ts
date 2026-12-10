@@ -56,6 +56,8 @@ export interface LedgerEntry {
   costUsd: number;
   requestDigest: string;
   error?: string;
+  retryAfterSeconds?: number;
+  quotaBlocked?: boolean;
 }
 
 const NAME = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -114,6 +116,8 @@ export class SmartGateway {
   readonly config: GatewayConfig;
   private readonly ledgerPath?: string;
   private readonly entries: LedgerEntry[] = [];
+  // An upstream identity shares one credential and quota, even when it serves multiple models.
+  private readonly quota = new Map<string, { until: number; strikes: number; probing: boolean }>();
 
   constructor(config: GatewayConfig, ledgerPath?: string) {
     this.config = parseGatewayConfig(config);
@@ -189,19 +193,36 @@ export class SmartGateway {
         return reject("only local function tools allowed",400);
       if (u.apiKeyEnv && !process.env[u.apiKeyEnv]?.trim()) return reject("configured credential unavailable",503);
     }
+    const quota = this.quota.get(name);
+    if (quota && (quota.until > started || quota.probing)) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((quota.until-started)/1000));
+      return { status:429, payload:{error:{message:"Upstream rate limit; route cooling down",type:"rate_limit_error",retry_after:retryAfterSeconds}},
+        entry:this.record({...base,status:429,error:"quota cooldown",quotaBlocked:true,retryAfterSeconds,latencyMs:Date.now()-started}) };
+    }
+    if (quota) quota.probing = true;
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (u.apiKeyEnv) { const key = process.env[u.apiKeyEnv]; if (key?.trim()) headers.authorization = `Bearer ${key.trim()}`; }
-    let status = 502; let payload: unknown; let error: string | undefined;
+    let status = 502; let payload: unknown; let error: string | undefined; let retryAfterSeconds: number | undefined;
     try {
       const response = await fetch(`${u.baseUrl}/chat/completions`, { method: "POST", headers, body: JSON.stringify({ ...body, model }), redirect: "error", signal: signal ?? AbortSignal.timeout(120_000) });
       status = response.status;
       payload = await response.json().catch(() => ({ error: "non-json upstream response" }));
       if (!response.ok) error = `upstream HTTP ${response.status}`;
+      if (status === 429) {
+        const header = response.headers.get("retry-after");
+        const seconds = header === null ? NaN : /^\d+(?:\.\d+)?$/.test(header.trim()) ? Number(header) : (Date.parse(header)-Date.now())/1000;
+        const strikes = (this.quota.get(name)?.strikes ?? 0) + 1;
+        // Honor the provider's reset; absent a reset hint use bounded exponential backoff.
+        retryAfterSeconds = Number.isFinite(seconds) && seconds >= 0 ? Math.max(1,Math.ceil(seconds)) : Math.min(300, 15 * 2 ** Math.min(strikes-1,5));
+        this.quota.set(name,{until:Date.now()+retryAfterSeconds*1000,strikes,probing:false});
+      }
     } catch (e) { error = e instanceof Error ? e.message : String(e); }
+    // A response that began before a concurrent 429 must not clear that newer cooldown.
+    if (quota && status !== 429 && this.quota.get(name) === quota) this.quota.delete(name);
     const usage = (payload as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | undefined)?.usage;
     const pt = Number(usage?.prompt_tokens ?? 0), ct = Number(usage?.completion_tokens ?? 0);
     const cost = u.pricingUsdPerMillion ? (pt * u.pricingUsdPerMillion[0] + ct * u.pricingUsdPerMillion[1]) / 1_000_000 : u.maxCostUsd === 0 ? 0 : NaN;
-    const entry = this.record({ ...base, ok: status >= 200 && status < 300, status, latencyMs: Date.now() - started, promptTokens: pt, completionTokens: ct, costUsd: Number.isFinite(cost) ? +cost.toFixed(8) : 0, error });
+    const entry = this.record({ ...base, ok: status >= 200 && status < 300, status, latencyMs: Date.now() - started, promptTokens: pt, completionTokens: ct, costUsd: Number.isFinite(cost) ? +cost.toFixed(8) : 0, error, ...(retryAfterSeconds === undefined ? {} : {retryAfterSeconds}) });
     return { status, payload, entry };
   }
 
@@ -249,6 +270,7 @@ export async function startSmartGateway(gateway: SmartGateway, options: { port: 
         const { status, payload, entry } = await gateway.complete(name, body);
         res.setHeader("x-smartgateway-latency-ms", String(entry.latencyMs));
         res.setHeader("x-smartgateway-cost-usd", String(entry.costUsd));
+        if (entry.retryAfterSeconds !== undefined) res.setHeader("retry-after", String(entry.retryAfterSeconds));
         return send(res, status, payload);
       }
       return send(res, 404, { error: "not_found" });
