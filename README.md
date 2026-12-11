@@ -88,6 +88,30 @@ node dist/cli.js compute scout --sources all --salad-org YOUR_ORG --salad-gpu-cl
 
 **Important:** Raw marketplace listings are intentionally separate from `ComputeSnapshot`. GPU offers, provider-wide Akash counts, model token prices, Salad overlapping capacity tiers, and Lambda regional availability booleans cannot safely be equated with calibrated effective compute capacity or unserved demand. Convert to normalized workload-specific CU only after benchmarks, latency/accessibility checks, and independent demand measurements.
 
+### AnyJev decision provider (experimental)
+
+The optional `anyjev` provider integrates Nokia's [AnyJev](https://github.com/nokia-applied-research/AnyJev)
+Tacit HTTP batch API (Apache-2.0, [fork](https://github.com/rrglab/AnyJev),
+source 35311c58955716cb8955ce1368a665988bc63735). With an already authorized local
+Tacit service running on loopback:
+
+```sh
+export ANYJEV_MODEL=morriszjm/Tacit-1.7B
+export ANYJEV_API_URL=http://127.0.0.1:8100/v1/decide
+node dist/cli.js route --provider anyjev --request "Find original sources" --candidates '[{"name":"search_web","description":"Find original sources"},{"name":"summarize","description":"Condense notes"}]'
+```
+
+Choice, ordered Score (expected zero-based level), and Noul (Yes probability)
+are mapped without renormalization; malformed responses fail closed. The raw
+batch response and one_forward/cot route are preserved. The model identity is
+operator-configured, not attested by the upstream HTTP response. The endpoint
+is loopback-only and redirects are rejected; no hosted keys, automatic model
+download, deployment, or execution authority. Existing router policy still
+applies. Provider probabilities are not independently calibrated correctness
+estimates. The adapter targets the Tacit HTTP interface, not the training-free
+Decider L0 API; real-model quality, latency and cost need paired evaluation
+before production selection.
+
 ### SmartGateway (experimental)
 
 The loopback OpenAI-compatible gateway supports explicitly configured upstreams, bounded selection, fallback and local usage receipts. See [SmartGateway setup and limits](docs/smartgateway.md). Catalog observations are not execution authorization or proof of free quota.

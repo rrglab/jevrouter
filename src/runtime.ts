@@ -1,7 +1,7 @@
-import { BinericZuseProvider, CachedJevProvider, DemoProvider, HttpJevProvider, OpenRouterJevProvider, OpenSparkJevProvider } from "./provider.js";
+import { AnyJevProvider, BinericZuseProvider, CachedJevProvider, DemoProvider, HttpJevProvider, OpenRouterJevProvider, OpenSparkJevProvider } from "./provider.js";
 import type { JevProvider } from "./types.js";
 
-export type ProviderKind = "typesafe" | "openrouter" | "open-spark-jev" | "zuse" | "demo";
+export type ProviderKind = "typesafe" | "openrouter" | "open-spark-jev" | "anyjev" | "zuse" | "demo";
 export type KeyName = "JEV_API_KEY" | "TYPESAFE_API_KEY" | "OPENROUTER_API_KEY";
 export interface ProviderOptions {
   apiKey?: string;
@@ -21,6 +21,13 @@ export function providerConfiguration(kind?: string, env: NodeJS.ProcessEnv = pr
 
 export function createProvider(kind?: string, options: ProviderOptions = {}): JevProvider {
   const normalizedKind = kind?.trim() || undefined;
+  if (normalizedKind === "anyjev") {
+    // No hosted credentials or implicit cache: preserve each real decision.
+    return new AnyJevProvider({
+      endpoint: options.endpoint ?? process.env.ANYJEV_API_URL,
+      model: options.model ?? process.env.ANYJEV_MODEL ?? "",
+    });
+  }
   if (normalizedKind === "zuse") {
     // Never send Bineric-bound documents or credentials to the TypeSafe/OpenRouter endpoints.
     const apiKey = options.apiKey?.trim() || process.env.BINERIC_API_KEY?.trim();

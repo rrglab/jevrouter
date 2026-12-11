@@ -198,6 +198,97 @@ export class OpenSparkJevProvider implements JevProvider {
   }
 }
 
+export interface AnyJevProviderOptions {
+  endpoint?: string;
+  model: string;
+  timeoutMs?: number;
+}
+
+/** Nokia AnyJev Tacit HTTP adapter (v0.3.0). Explicit loopback only;
+ * the upstream HTTP service has no authentication. Scores are expectations
+ * over zero-based levels; confidence is readout mass, not verified accuracy. */
+export class AnyJevProvider implements JevProvider {
+  readonly name: string;
+  private readonly endpoint: string;
+  private readonly timeoutMs: number;
+  constructor(private readonly options: AnyJevProviderOptions) {
+    const url = new URL(options.endpoint ?? "http://127.0.0.1:8100/v1/decide");
+    if (url.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(url.hostname) ||
+        url.username || url.password || url.pathname !== "/v1/decide" || url.search || url.hash) {
+      throw new Error("AnyJev requires a literal loopback HTTP /v1/decide endpoint");
+    }
+    if (!options.model?.trim()) throw new Error("AnyJev requires an explicitly configured model");
+    this.endpoint = url.href;
+    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.name = `anyjev:${options.model}`;
+  }
+
+  async decide(request: JevRouteRequest): Promise<JevRawResponse> {
+    if (request.model && request.model !== this.options.model) {
+      throw new Error("AnyJev endpoint serves a fixed configured model");
+    }
+    const questions = Object.entries(buildQuestions(request));
+    if (!questions.length) throw new Error("AnyJev needs at least one question");
+    const items = questions.map(([key, q]) => {
+      const kind = q.type === "noul" ? "yes_no" : q.type === "score" ? "score" : "choice";
+      const options = kind === "yes_no" ? ["Yes", "No"] : kind === "score"
+        ? (q.criteria as unknown[]).map((level) => typeof level === "string" ? level : JSON.stringify(level))
+        : Object.keys(q.criteria as object);
+      const max = kind === "score" ? 10 : 26;
+      if (options.length < 2 || options.length > max || new Set(options).size !== options.length ||
+          options.some(o => !o?.trim() || ["__proto__", "constructor", "prototype"].includes(o))) {
+        throw new Error(`AnyJev questions.${key}: invalid or unsupported options (2–${max})`);
+      }
+      return {
+        state: stateToText(request.state),
+        question: String(q.instructions) + (kind !== "score" && q.criteria !== undefined
+          ? "\nCriteria: " + JSON.stringify(q.criteria) : ""),
+        kind, options, ...(kind === "score" ? { first_level: 0 } : {}),
+      };
+    });
+    let response: Response;
+    try {
+      response = await fetch(this.endpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }), redirect: "error", signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (error) {
+      throw new JevProviderError(error instanceof DOMException && error.name === "TimeoutError"
+        ? "jev_timeout" : "jev_http_error", "AnyJev endpoint unavailable");
+    }
+    if (!response.ok) throw new JevProviderError("jev_http_error", `AnyJev HTTP ${response.status}`, response.status);
+    const invalid = () => new JevProviderError("jev_malformed_response", "Invalid AnyJev decision distribution or route");
+    let envelope: { decisions?: unknown[] };
+    try { envelope = await response.json(); } catch { throw invalid(); }
+    if (!envelope || !Array.isArray(envelope.decisions) || envelope.decisions.length !== items.length) throw invalid();
+    const answers = Object.fromEntries(questions.map(([key, q], i) => {
+      const d = envelope.decisions![i] as Record<string, unknown> | null;
+      const item = items[i];
+      if (!d || typeof d !== "object" || !["one_forward", "cot"].includes(String(d.route)) ||
+          !d.probs || typeof d.probs !== "object" || Array.isArray(d.probs)) throw invalid();
+      const probabilities = d.probs as Record<string, number>;
+      const values = Object.values(probabilities);
+      if (values.length !== item.options.length ||
+          item.options.some(o => !Object.hasOwn(probabilities, o)) ||
+          values.some(p => typeof p !== "number" || !Number.isFinite(p) || p < 0 || p > 1) ||
+          Math.abs(values.reduce((a,b) => a+b, 0)-1) > 0.001 ||
+          typeof d.answer !== "string" || !item.options.includes(d.answer) ||
+          d.index !== item.options.indexOf(d.answer) ||
+          probabilities[d.answer] < Math.max(...values) - 1e-9) throw invalid();
+      const confidence = probabilities[d.answer];
+      const anyjev_route = d.route;
+      if (item.kind === "yes_no") return [key, {type:"noul", noul:probabilities.Yes, anyjev_route}];
+      if (item.kind === "score") return [key, {type:"score",
+        score:item.options.reduce((sum,o,j)=>sum+j*probabilities[o],0),
+        probabilities:Object.fromEntries(item.options.map((o,j)=>[String(j),probabilities[o]])),
+        legend:Object.fromEntries((q.criteria as unknown[]).map((o,j)=>[String(j),o])),
+        confidence, anyjev_route}];
+      return [key, {type:"choice",choice:d.answer,probabilities,confidence,anyjev_route}];
+    }));
+    return {model:this.options.model, answers, anyjev: envelope, model_identity:"operator_configured"};
+  }
+}
+
 /** OpenRouter's native Decisions adapter. It uses the same typed request/response
  * shape as TypeSafe's endpoint, but through OpenRouter's alpha decisions route. */
 export class OpenRouterJevProvider implements JevProvider {
