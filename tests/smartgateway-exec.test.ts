@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { parseGatewayConfig, SmartGateway, startSmartGateway } from "../src/smartgateway-server.js";
-import { endpointsFor, executeWithFallback, resolvePrimary } from "../src/smartgateway-exec.js";
+import { endpointsFor, selectGatewayEndpoint, executeWithFallback, resolvePrimary } from "../src/smartgateway-exec.js";
 
 const listen = (server: Server): Promise<{ url: string; close: () => Promise<void> }> =>
   new Promise(resolve => server.listen(0, "127.0.0.1", () => {
@@ -107,4 +107,21 @@ test("executeWithFallback rejects duplicate endpoints and resolvePrimary enforce
     assert.equal(resolvePrimary(gw.decision("prime"), targets)?.model, "prime");
     assert.equal(resolvePrimary(gw.decision("backup"), targets), null);
   } finally { await close(); await up.close(); }
+});
+
+test("free-pool client uses exact live model, never the route alias", async () => {
+  const requested: string[] = [];
+  const f = (async (url: string | URL | Request, init?: RequestInit) => {
+    requested.push(String(url));
+    assert.equal(init?.redirect, "error");
+    return new Response(JSON.stringify({data:[{id:"not-policy-approved"},{id:"vendor/actual:free"}]}));
+  }) as typeof fetch;
+  const e = await selectGatewayEndpoint(f,"http://127.0.0.1:8797","free-pool",["vendor/actual:free"]);
+  assert.deepEqual(e,{name:"free-pool",baseUrl:"http://127.0.0.1:8797/gw/free-pool/v1",model:"vendor/actual:free"});
+  assert.deepEqual(requested,["http://127.0.0.1:8797/gw/free-pool/v1/models"]);
+  assert.equal(await selectGatewayEndpoint(f,"http://127.0.0.1:8797","free-pool",["missing"]),null);
+  assert.equal(await selectGatewayEndpoint(f,"http://127.0.0.1:8797","free-pool",[]),null);
+  assert.equal((await selectGatewayEndpoint(f,"http://127.0.0.1:8797","static"))?.model,"static");
+  assert.equal(await selectGatewayEndpoint((async()=>new Response("bad",{status:403})) as typeof fetch,"http://127.0.0.1:8797","free-pool",["vendor/actual:free"]),null);
+  await assert.rejects(()=>selectGatewayEndpoint(f,"https://outside.example","free-pool",["vendor/actual:free"]),/loopback/);
 });
