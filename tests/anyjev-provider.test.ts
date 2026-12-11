@@ -55,3 +55,27 @@ test("fails closed on missing or malformed probabilities, invalid selection and 
   globalThis.fetch=async()=>{throw new Error("unavailable")};
   await assert.rejects(p.decide(req),/unavailable/);
 });
+
+test("L0 mode requires explicit level and decider provenance", async t => {
+  const original = globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;});
+  const p = createProvider("anyjev-l0",{model:"local"});
+  const req = {state:"test",candidates:[],questions:{tool:{criteria:{a:"a",b:"b"}}}};
+  for (const [route,level] of [["one_forward","L0"],["decider","raw"],["decider",undefined]]) {
+    globalThis.fetch=async()=>Response.json({decisions:[{answer:"a",index:0,probs:{a:.8,b:.2},route,level}]});
+    await assert.rejects(p.decide(req),/Invalid AnyJev/);
+  }
+  globalThis.fetch=async(url)=>{
+    assert.equal(String(url),"http://127.0.0.1:8101/v1/decide");
+    return Response.json({decisions:[{answer:"a",index:0,probs:{a:.8,b:.2},route:"decider",level:"L0"}]});
+  };
+  const r=await p.decide(req);
+  assert.equal((r.answers?.tool as {anyjev_level:string}).anyjev_level,"L0");
+  assert.equal((r.answers?.tool as {anyjev_route:string}).anyjev_route,"decider");
+});
+
+test("AnyJev timeout is configurable and rejects invalid intervals", () => {
+  assert.throws(()=>createProvider("anyjev-l0",{model:"x",timeoutMs:0}),/timeout/);
+  assert.throws(()=>createProvider("anyjev",{model:"x",timeoutMs:NaN}),/timeout/);
+  assert.equal(createProvider("anyjev-l0",{model:"x",timeoutMs:300000}).name,"anyjev-l0:x");
+});
