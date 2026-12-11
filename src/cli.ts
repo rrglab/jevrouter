@@ -490,12 +490,12 @@ Commands:
   capability list
   discover [--skills <dir>] [--mcp <mcp.json>] [--cli git,docker] [--dsh <dir-or-file>]
   decision show <decision-id>
-  route --stdin | --request "..." [--candidates-file ./candidates.json] [--candidates JSON] [--input '{"query":"..."}'] [--actor-permissions read,write] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|zuse]
+  route --stdin | --request "..." [--candidates-file ./candidates.json] [--candidates JSON] [--input '{"query":"..."}'] [--actor-permissions read,write] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]
   plan --stdin | --request "..." [--candidates-file ./candidates.json] [--candidates JSON] [--steps 5] [--mode batch|serial]
        [--sequence argmax|beam] [--diversity-penalty 1.0] [--group-by server|type] [--decompose rule] [--thread-context]
-       [--state-detail names|targets] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|zuse]
-  serve [--port 8787] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|zuse]
-  serve-mcp [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|zuse]  stdio MCP server for Agents
+       [--state-detail names|targets] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]
+  serve [--port 8787] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]
+  serve-mcp [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]  stdio MCP server for Agents
   agent setup [--agent codex|claude|cursor|all] [--provider typesafe|openrouter] [--skip-check] [--with-mcp]
   agent start --agent codex|claude|cursor [--request "..."]  check Jev, install Skill, launch host
   agent doctor [--agent codex|claude|cursor|all] [--live]   configuration check; optional real Jev probe

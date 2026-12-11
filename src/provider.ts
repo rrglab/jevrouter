@@ -199,6 +199,7 @@ export class OpenSparkJevProvider implements JevProvider {
 }
 
 export interface AnyJevProviderOptions {
+  mode?: "tacit" | "L0";
   endpoint?: string;
   model: string;
   timeoutMs?: number;
@@ -220,7 +221,7 @@ export class AnyJevProvider implements JevProvider {
     if (!options.model?.trim()) throw new Error("AnyJev requires an explicitly configured model");
     this.endpoint = url.href;
     this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.name = `anyjev:${options.model}`;
+    this.name = `anyjev${options.mode === "L0" ? "-l0" : ""}:${options.model}`;
   }
 
   async decide(request: JevRouteRequest): Promise<JevRawResponse> {
@@ -264,7 +265,9 @@ export class AnyJevProvider implements JevProvider {
     const answers = Object.fromEntries(questions.map(([key, q], i) => {
       const d = envelope.decisions![i] as Record<string, unknown> | null;
       const item = items[i];
-      if (!d || typeof d !== "object" || !["one_forward", "cot"].includes(String(d.route)) ||
+      if (!d || typeof d !== "object" || (this.options.mode === "L0"
+          ? d.route !== "decider" || d.level !== "L0"
+          : !["one_forward", "cot"].includes(String(d.route))) ||
           !d.probs || typeof d.probs !== "object" || Array.isArray(d.probs)) throw invalid();
       const probabilities = d.probs as Record<string, number>;
       const values = Object.values(probabilities);
@@ -277,13 +280,14 @@ export class AnyJevProvider implements JevProvider {
           probabilities[d.answer] < Math.max(...values) - 1e-9) throw invalid();
       const confidence = probabilities[d.answer];
       const anyjev_route = d.route;
-      if (item.kind === "yes_no") return [key, {type:"noul", noul:probabilities.Yes, anyjev_route}];
+      const provenance = this.options.mode === "L0" ? {anyjev_route, anyjev_level:"L0"} : {anyjev_route};
+      if (item.kind === "yes_no") return [key, {type:"noul", noul:probabilities.Yes, ...provenance}];
       if (item.kind === "score") return [key, {type:"score",
         score:item.options.reduce((sum,o,j)=>sum+j*probabilities[o],0),
         probabilities:Object.fromEntries(item.options.map((o,j)=>[String(j),probabilities[o]])),
         legend:Object.fromEntries((q.criteria as unknown[]).map((o,j)=>[String(j),o])),
-        confidence, anyjev_route}];
-      return [key, {type:"choice",choice:d.answer,probabilities,confidence,anyjev_route}];
+        confidence, ...provenance}];
+      return [key, {type:"choice",choice:d.answer,probabilities,confidence,...provenance}];
     }));
     return {model:this.options.model, answers, anyjev: envelope, model_identity:"operator_configured"};
   }

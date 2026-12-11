@@ -112,6 +112,25 @@ estimates. The adapter targets the Tacit HTTP interface, not the training-free
 Decider L0 API; real-model quality, latency and cost need paired evaluation
 before production selection.
 
+The opt-in `anyjev-l0` provider uses the separate training-free Decider bridge,
+requiring explicit L0 provenance rather than treating Tacit output as L0.
+The bridge binds loopback, loads only a local checkpoint, serializes decisions,
+and uses a content-free prior (not the upstream benchmark's batch prior).
+Run with a Python environment containing pinned AnyJev source, numpy, torch
+and transformers:
+
+```sh
+PYTHONPATH=/path/to/AnyJev python integrations/anyjev/l0_server.py --model /path/to/local/checkpoint
+export ANYJEV_L0_MODEL=your-local-model
+node dist/cli.js route --provider anyjev-l0 --request "Find original sources" --candidates '[{"name":"search_web","description":"Find original sources"},{"name":"summarize","description":"Condense notes"}]'
+```
+
+`integrations/anyjev/test_l0_server.py` exercises the real HTTP bridge using a
+synthetic backend. `integrations/anyjev/benchmark.py` compares raw, L0 and Tacit
+readouts on explicitly labelled synthetic routing cases using a single model
+checkpoint. These are exploratory cases, not an independent production holdout.
+
+
 ### SmartGateway (experimental)
 
 The loopback OpenAI-compatible gateway supports explicitly configured upstreams, bounded selection, fallback and local usage receipts. See [SmartGateway setup and limits](docs/smartgateway.md). Catalog observations are not execution authorization or proof of free quota.
