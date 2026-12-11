@@ -32,6 +32,27 @@ export function endpointsFor(baseUrl: string, model: string): GatewayEndpoint {
   return { name: model, baseUrl: `${url.origin}/gw/${model}/v1`, model };
 }
 
+/** Resolve a free-pool route against both the local policy-approved catalog
+ * and the live gateway listing. An empty, stale or malformed list fails closed.
+ * Static upstreams retain their established route alias contract.
+ */
+export async function selectGatewayEndpoint(
+  fetcher: typeof fetch, base: string, name: string, freeCatalog?: readonly string[],
+): Promise<GatewayEndpoint | null> {
+  const endpoint = endpointsFor(base, name);
+  if (freeCatalog === undefined) return endpoint;
+  if (!freeCatalog.length) return null;
+  try {
+    const response = await fetcher(endpoint.baseUrl + "/models", { redirect: "error", signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return null;
+    const body = await response.json() as { data?: { id?: unknown }[] };
+    if (!Array.isArray(body.data)) return null;
+    const live = new Set(body.data.filter(x => x && typeof x.id === "string").map(x => x.id));
+    const model = freeCatalog.find(id => live.has(id));
+    return model ? { ...endpoint, model } : null;
+  } catch { return null; }
+}
+
 /** The primary hop goes through the existing resolver: only a verified, selected model may run. */
 export function resolvePrimary(result: RouteResult, targets: Record<string, SmartGatewayTarget>): SmartGatewayTarget | null {
   return resolveSmartGatewayTarget(result, targets);

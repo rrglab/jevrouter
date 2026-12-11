@@ -22,7 +22,7 @@ import { collectComputeMarket, COMPUTE_SCOUT_SOURCES, type ComputeScoutSource } 
 
 import { discoverCapacityLeads, marketCapacityLeads, rankCapacity, omniRouteLeads, extractOmniCatalog } from "./capacity-scout.js";
 import { parseGatewayConfig, SmartGateway, startSmartGateway, type GatewayRoute } from "./smartgateway-server.js";
-import { endpointsFor, executeWithFallback, resolvePrimary, executeSelectedMagpie } from "./smartgateway-exec.js";
+import { selectGatewayEndpoint, executeWithFallback, resolvePrimary, executeSelectedMagpie } from "./smartgateway-exec.js";
 import type { MagpieTarget } from "./smartgateway.js";
 
 import { parseAntigravityUsage, parseCodexObservation, rankSubscriptionRoutes } from "./subscription-yield.js";
@@ -403,11 +403,19 @@ async function gateway(args: string[]): Promise<void> {
     const order = option(rest, "--order")?.split(",").filter(Boolean);
     const selection = gateway.select({ route, maxCostUsd, minQuality, order });
     if (!selection.length) throw new Error("no eligible endpoint for the request");
-    const origin = new URL(base).origin;
-    const targets = Object.fromEntries(selection.map(n => [n, { baseUrl: `${origin}/gw/${n}/v1`, model: n }]));
-    const resolved = resolvePrimary(gateway.decision(selection[0]!), targets);
-    if (!resolved) throw new Error("primary endpoint rejected by resolveSmartGatewayTarget");
-    const endpoints = selection.map(n => endpointsFor(base, n));
+    const endpoints = [];
+    for (const name of selection) {
+      const upstream = gateway.config.upstreams[name]!;
+      const endpoint = await selectGatewayEndpoint(fetch, base, name,
+        upstream.freeMarket ? gateway.freeModels(name) : undefined);
+      if (!endpoint) continue;
+      const resolved = resolvePrimary(gateway.decision(name), {
+        [name]: { baseUrl: endpoint.baseUrl, model: endpoint.model },
+      });
+      if (resolved) endpoints.push(endpoint);
+    }
+    if (!endpoints.length) throw new Error("no eligible exact catalog model or verified endpoint");
+    const resolved = endpoints[0]!;
     const task = { messages: [{ role: "user" as const, content: request }], maxTokens: Number(option(rest, "--max-tokens") ?? 256), temperature: Number(option(rest, "--temperature") ?? 0) };
     const result = await executeWithFallback(fetch, endpoints, task);
     console.log(JSON.stringify({ selection, resolvedPrimary: resolved.model, ...result, content: result.attempts.find(a => a.ok)?.content }, null, 2));
