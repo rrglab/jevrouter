@@ -8,6 +8,7 @@ export interface ProviderOptions {
   endpoint?: string;
   model?: string;
   cache?: boolean;
+  timeoutMs?: number;
 }
 
 /** Resolve hosted provider and key together, never borrowing another provider's credentials. */
@@ -23,7 +24,9 @@ export function createProvider(kind?: string, options: ProviderOptions = {}): Je
   const normalizedKind = kind?.trim() || undefined;
   if ((normalizedKind === "anyjev" || normalizedKind === "anyjev-l0")) {
     // No hosted credentials or implicit cache: preserve each real decision.
+    const timeout = normalizedKind === "anyjev-l0" ? process.env.ANYJEV_L0_TIMEOUT_MS : process.env.ANYJEV_TIMEOUT_MS;
     return new AnyJevProvider({
+      timeoutMs: options.timeoutMs ?? (timeout === undefined ? undefined : Number(timeout)),
       mode: normalizedKind === "anyjev-l0" ? "L0" : "tacit",
       endpoint: options.endpoint ?? (normalizedKind === "anyjev-l0" ? process.env.ANYJEV_L0_API_URL ?? "http://127.0.0.1:8101/v1/decide" : process.env.ANYJEV_API_URL),
       model: options.model ?? (normalizedKind === "anyjev-l0" ? process.env.ANYJEV_L0_MODEL : process.env.ANYJEV_MODEL) ?? "",

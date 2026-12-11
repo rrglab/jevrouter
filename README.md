@@ -116,6 +116,8 @@ The opt-in `anyjev-l0` provider uses the separate training-free Decider bridge,
 requiring explicit L0 provenance rather than treating Tacit output as L0.
 The bridge binds loopback, loads only a local checkpoint, serializes decisions,
 and uses a content-free prior (not the upstream benchmark's batch prior).
+The L0 client defaults to 120 seconds; configure the actual execution deadline with
+`ANYJEV_L0_TIMEOUT_MS` (or `ANYJEV_TIMEOUT_MS` for Tacit).
 Run with a Python environment containing pinned AnyJev source, numpy, torch
 and transformers:
 

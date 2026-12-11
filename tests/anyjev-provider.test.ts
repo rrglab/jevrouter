@@ -73,3 +73,9 @@ test("L0 mode requires explicit level and decider provenance", async t => {
   assert.equal((r.answers?.tool as {anyjev_level:string}).anyjev_level,"L0");
   assert.equal((r.answers?.tool as {anyjev_route:string}).anyjev_route,"decider");
 });
+
+test("AnyJev timeout is configurable and rejects invalid intervals", () => {
+  assert.throws(()=>createProvider("anyjev-l0",{model:"x",timeoutMs:0}),/timeout/);
+  assert.throws(()=>createProvider("anyjev",{model:"x",timeoutMs:NaN}),/timeout/);
+  assert.equal(createProvider("anyjev-l0",{model:"x",timeoutMs:300000}).name,"anyjev-l0:x");
+});

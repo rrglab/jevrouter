@@ -220,7 +220,10 @@ export class AnyJevProvider implements JevProvider {
     }
     if (!options.model?.trim()) throw new Error("AnyJev requires an explicitly configured model");
     this.endpoint = url.href;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.timeoutMs = options.timeoutMs ?? (options.mode === "L0" ? 120_000 : 15_000);
+    if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs <= 0 || this.timeoutMs > 2_147_483_647) {
+      throw new Error("AnyJev timeout must be a positive supported millisecond interval");
+    }
     this.name = `anyjev${options.mode === "L0" ? "-l0" : ""}:${options.model}`;
   }
 
