@@ -16,6 +16,7 @@ import { parse } from "yaml";
 import { probeJev, runPlanRequest, runRouteRequest } from "./route-command.js";
 import { ensureAgentCredentials } from "./credentials.js";
 import { compareComputeAttraction, evaluateComputeForecast, forecastComputeNetwork, planComputePlacement, type ComputeSnapshot, type ObservedComputePeriod } from "./compute-intelligence.js";
+import { grantReport, discoverGrantPrograms, draftGrantApplication } from "./credit-grant-scout.js";
 import { collectComputeMarket, COMPUTE_SCOUT_SOURCES, type ComputeScoutSource } from "./compute-scout.js";
 
 import { discoverCapacityLeads, marketCapacityLeads, rankCapacity, omniRouteLeads, extractOmniCatalog } from "./capacity-scout.js";
@@ -82,6 +83,23 @@ async function subscription(args: string[]): Promise<void> {
 async function compute(args: string[]): Promise<void> {
   const [subcommand, ...rest] = args;
   if (subcommand === "scout") return await computeScout(rest);
+  if (subcommand === "credit-grant") {
+    const [action, ...flags] = rest;
+    const catalogFile = option(flags,"--catalog");
+    if (!catalogFile) throw new Error("--catalog required");
+    const programs = JSON.parse(await readFile(catalogFile,"utf8"));
+    const profileFile = option(flags, "--profile"), eventsFile = option(flags, "--events");
+    const profile = profileFile ? JSON.parse(await readFile(profileFile,"utf8")) : {};
+    const events = eventsFile ? JSON.parse(await readFile(eventsFile,"utf8")) : [];
+    const result = action === "discover" ? await discoverGrantPrograms(programs) :
+      action === "report" ? grantReport(programs,profile,events) :
+      action === "draft" ? draftGrantApplication(programs,option(flags,"--program") ?? "",profile) : null;
+    if (result === null) throw new Error("usage: compute credit-grant discover|report|draft");
+    const payload = JSON.stringify(result,null,2)+"\n";
+    const out = option(flags,"--out");
+    if (out) await writeFile(out,payload,{flag:"wx",mode:0o600}); else console.log(payload);
+    return;
+  }
   if (subcommand === "capacity-discover") {
     const report = await discoverCapacityLeads();
     const file = option(rest, "--snapshot");
@@ -105,7 +123,7 @@ async function compute(args: string[]): Promise<void> {
     return;
   }
   if (subcommand !== "forecast" && subcommand !== "place" && subcommand !== "backtest") {
-    throw new Error("usage: jevrouter compute scout|capacity-discover|capacity-rank|forecast|place|backtest");
+    throw new Error("usage: jevrouter compute scout|credit-grant|capacity-discover|capacity-rank|forecast|place|backtest");
   }
   const path = option(rest, "--snapshot");
   if (!path) throw new Error("--snapshot is required");
@@ -479,6 +497,7 @@ Commands:
   compute forecast --snapshot <file.json> [--periods 7] [--counterfactual]  scenario-only network forecast
   compute place --snapshot <file.json> --origin <region> --units <CU> [--period 0] [--allowed eu,no] [--max-latency-ms 80] [--max-unit-price 2]
   compute backtest --snapshot <file.json> --observations <holdout.json> [--periods 7]  compare to observed and naive baseline
+  compute credit-grant discover|report|draft --catalog <json> [--profile <json>] [--events <json>] [--program <id>] [--out <new-file.json>]
   compute scout [--sources akash,openrouter,nous,freellmapi,inference_market_map,models_dev,deepinfra,zerogpu_ai|all] [--out <new-file.json>] [--timeout-ms 15000]
        [--salad-org <org>] [--salad-gpu-classes <id,id>] [--salad-countries <us,ca>] [--zero-spaces owner/space]
 
