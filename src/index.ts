@@ -61,3 +61,5 @@ export * from "./subscription-yield.js";
 export * from "./infrastructure-resilience.js";
 
 export * from "./compute-arbitrage.js";
+
+export * from "./capability-fit.js";

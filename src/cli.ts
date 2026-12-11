@@ -16,6 +16,7 @@ import { parse } from "yaml";
 import { probeJev, runPlanRequest, runRouteRequest } from "./route-command.js";
 import { ensureAgentCredentials } from "./credentials.js";
 import { compareComputeAttraction, evaluateComputeForecast, forecastComputeNetwork, planComputePlacement, type ComputeSnapshot, type ObservedComputePeriod } from "./compute-intelligence.js";
+import { composeCapabilityFit } from "./capability-fit.js";
 import { compareComputeArbitrage } from "./compute-arbitrage.js";
 import { collectComputeMarket, COMPUTE_SCOUT_SOURCES, type ComputeScoutSource } from "./compute-scout.js";
 
@@ -83,6 +84,16 @@ async function subscription(args: string[]): Promise<void> {
 async function compute(args: string[]): Promise<void> {
   const [subcommand, ...rest] = args;
   if (subcommand === "scout") return await computeScout(rest);
+  if (subcommand === "fit") {
+    const file = option(rest,"--input"), asOf = option(rest,"--as-of");
+    if (!file) throw new Error("--input required");
+    const input = JSON.parse(await readFile(file,"utf8"));
+    if (asOf && input.request?.evidenceKind !== "scenario") throw new Error("--as-of is scenario-only");
+    const result = composeCapabilityFit(input.request,input.segments,input.handoffs,input.pools,asOf ? new Date(asOf) : new Date());
+    console.log(JSON.stringify(result,null,2));
+    if (result.status !== "candidate") process.exitCode = 2;
+    return;
+  }
   if (subcommand === "arbitrage") {
     const file = option(rest,"--input"), asOf = option(rest,"--as-of");
     if (!file) throw new Error("--input required");
@@ -116,7 +127,7 @@ async function compute(args: string[]): Promise<void> {
     return;
   }
   if (subcommand !== "forecast" && subcommand !== "place" && subcommand !== "backtest") {
-    throw new Error("usage: jevrouter compute arbitrage|scout|capacity-discover|capacity-rank|forecast|place|backtest");
+    throw new Error("usage: jevrouter compute fit|arbitrage|scout|capacity-discover|capacity-rank|forecast|place|backtest");
   }
   const path = option(rest, "--snapshot");
   if (!path) throw new Error("--snapshot is required");
@@ -488,6 +499,7 @@ Commands:
   subscription observe --codex <snapshot> --antigravity <usage-json> --observed-at <unix seconds>
   subscription rank --input <request.json>  decision-only independent quota fallback
   compute capacity-discover [--snapshot <file.json>] [--omniroute-ledger <file> --omniroute-revision <rev>] [--omniroute-catalog <file>] [--out <new-file.json>]
+  compute fit --input <file> [--as-of <scenario-time>]  compare composable capability paths
   compute arbitrage --input <file.json> [--as-of <scenario-date>]  compare qualified CPU/GPU/NPU/hybrid/API offers
   compute capacity-rank --input <file.json>  decision-only capacity ranking
   compute forecast --snapshot <file.json> [--periods 7] [--counterfactual]  scenario-only network forecast
