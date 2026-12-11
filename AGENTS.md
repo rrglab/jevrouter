@@ -30,7 +30,7 @@ The owner has explicitly authorized standard GitHub Actions for offline verifica
 
 ### Earlier general restriction (2026-11-01)
 
-This rule is a standing decision by Njål Solland, not a task-level preference. GitHub is for versioning, PRs, issues, reviews and provenance **only**. Never create, modify, activate, wait for, repair or recommend GitHub Actions workflows for scheduling, CI, tests, deployment, Compute Scout ingestion or any other automation. Generic instructions such as "go", "build", "automate", "fix" or "merge" are not exemptions. Only an explicit instruction from Njål that changes this specific rule permits an exception.
+This rule is a standing decision by Njål Solland, not a task-level preference. GitHub is for versioning, PRs, issues, reviews and provenance **only**. Except for the explicitly authorized offline public-repository verification above, never create, modify, activate, wait for, repair or recommend GitHub Actions workflows for scheduling, CI, tests, deployment, Compute Scout ingestion or any other automation. Generic instructions such as "go", "build", "automate", "fix" or "merge" are not exemptions. Only an explicit instruction from Njål that changes this specific rule permits an exception.
 
 Reuse the actual established compute/runtimes: Hermes/agent runtime, approved Cloudflare Workers cron, Alibaba/local machines or the project's existing scheduler. Inspect before creating another runtime. Run tests in an approved execution environment. Automate repeatable steps with observable checkpoints and verified persistent data, without shifting routine CLI work or credential management to Njål. If a particular entitlement is absent, report the precise unavailable capability without fabricating a successful integration.
 

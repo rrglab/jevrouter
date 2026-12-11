@@ -476,6 +476,8 @@ Commands:
   gateway ledger --path <ledger.jsonl>
   subscription observe --codex <snapshot> --antigravity <usage-json> --observed-at <unix seconds>
   subscription rank --input <request.json>  decision-only independent quota fallback
+  compute capacity-discover [--snapshot <file.json>] [--omniroute-ledger <file> --omniroute-revision <rev>] [--omniroute-catalog <file>] [--out <new-file.json>]
+  compute capacity-rank --input <file.json>  decision-only capacity ranking
   compute forecast --snapshot <file.json> [--periods 7] [--counterfactual]  scenario-only network forecast
   compute place --snapshot <file.json> --origin <region> --units <CU> [--period 0] [--allowed eu,no] [--max-latency-ms 80] [--max-unit-price 2]
   compute backtest --snapshot <file.json> --observations <holdout.json> [--periods 7]  compare to observed and naive baseline
