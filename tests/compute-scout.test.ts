@@ -207,8 +207,8 @@ test("direct catalogs separate ZeroGPU company from Spaces and only use explicit
 
 
 test("integration preserves every public source and adds Nous catalog without capacity claims", async () => {
-  assert.equal(COMPUTE_SCOUT_SOURCES.length, 14);
-  assert.equal(new Set(COMPUTE_SCOUT_SOURCES).size, 14);
+  assert.equal(COMPUTE_SCOUT_SOURCES.length, 15);
+  assert.equal(new Set(COMPUTE_SCOUT_SOURCES).size, 15);
   const report = await collectComputeMarket({sources:["nous"]},{now,fetch:stub(url=>{
     assert.equal(url,"https://inference-api.nousresearch.com/v1/models");
     return {data:[{id:"example/model",pricing:{prompt:"0",completion:"0"}}]};
@@ -219,4 +219,19 @@ test("integration preserves every public source and adds Nous catalog without ca
   assert.equal(o.capacityBasis,"catalog_only");
   assert.equal(o.availableGpus,null);
   assert.equal(o.availability,null);
+});
+
+
+test("OpenFace archive listing is not compute or execution authority", async () => {
+  const row = {manifest:{schema_version:"openface.manifest.v1",repo_type:"model",repo_id:"demo/model",revision:"abc",infohash_v2:"a".repeat(64),total_size_bytes:10},verified_witnesses:2};
+  const report = await collectComputeMarket({sources:["openface"]},{now,fetch:stub(url=>{
+    assert.equal(url,"https://openface.co/api/v1/snapshot/catalog.jsonl"); return new Response(JSON.stringify(row)+"\n");
+  })});
+  assert.equal(report.sources[0]!.status,"partial");
+  assert.equal(report.observations[0]!.reference,"demo/model@abc");
+  assert.equal(report.observations[0]!.availability,null);
+  assert.equal(report.observations[0]!.availableGpus,null);
+  assert.equal(report.observations[0]!.details.authority,"none");
+  const bad = await collectComputeMarket({sources:["openface"]},{now,fetch:stub(()=>new Response(JSON.stringify(row)+"\n{}"))});
+  assert.equal(bad.observations.length,0);
 });

@@ -15,6 +15,7 @@ import type {
   RiskLevel,
   StateValue,
 } from "./types.js";
+import { infrastructureStatus, type InfrastructureEvidence, type InfrastructureConstraint, type InfrastructureVerifier } from "./infrastructure-resilience.js";
 import { defaultPolicy } from "./manifest.js";
 import { getChoiceAnswer, JevProviderError } from "./provider.js";
 import { beamSelectSequence, describeGroup, extractTargets, groupOf, ruleDecompose } from "./planning.js";
@@ -50,6 +51,7 @@ export class JevRouter {
   constructor(
     private readonly provider: JevProvider,
     private readonly policy: RouterPolicy = defaultPolicy,
+    private readonly infrastructure?: { evidence: readonly InfrastructureEvidence[]; constraint: InfrastructureConstraint; verify: InfrastructureVerifier; now?: () => Date },
   ) {}
 
   async route(input: RouteInput, candidates: CapabilityManifest[]): Promise<RouteResult> {
@@ -110,7 +112,7 @@ export class JevRouter {
         provenance: {
           jev_provider: this.provider.name,
           candidate_snapshot_hash: sha256(ordered),
-          policy_hash: sha256(this.policy),
+          policy_hash: sha256(this.infrastructure ? {policy:this.policy, constraint:this.infrastructure.constraint, evidence:this.infrastructure.evidence} : this.policy),
         },
       };
     }
@@ -127,7 +129,7 @@ export class JevRouter {
       provenance: {
         jev_provider: this.provider.name,
         candidate_snapshot_hash: sha256(ordered),
-        policy_hash: sha256(this.policy),
+        policy_hash: sha256(this.infrastructure ? {policy:this.policy, constraint:this.infrastructure.constraint, evidence:this.infrastructure.evidence} : this.policy),
       },
     };
   }
@@ -316,7 +318,7 @@ export class JevRouter {
       provenance: {
         jev_provider: this.provider.name,
         candidate_snapshot_hash: sha256(ordered),
-        policy_hash: sha256(this.policy),
+        policy_hash: sha256(this.infrastructure ? {policy:this.policy, constraint:this.infrastructure.constraint, evidence:this.infrastructure.evidence} : this.policy),
       },
     };
   }
@@ -376,7 +378,17 @@ export class JevRouter {
       }
       const allCandidates = ordered.map((candidate) => {
         const probability = probabilityById.get(candidate.id) ?? null;
-        return candidateView(candidate, probability, confidenceById.get(candidate.id) ?? answer.confidence, stageById.get(candidate.id) ?? null, null, input.actor_permissions, this.policy);
+        const view = candidateView(candidate, probability, confidenceById.get(candidate.id) ?? answer.confidence, stageById.get(candidate.id) ?? null, null, input.actor_permissions, this.policy);
+        if (this.infrastructure) {
+          const {evidence, constraint, verify, now} = this.infrastructure;
+          const status = infrastructureStatus(candidate.id, evidence, constraint, verify, now?.() ?? new Date());
+          if (status !== "verified_alternative") {
+            view.router.allowed = false;
+            view.router.filtered = true;
+            view.router.filter_reason = [view.router.filter_reason, "infrastructure:" + status].filter(Boolean).join(";");
+          }
+        }
+        return view;
       });
       const ranked = [...allCandidates].sort((a, b) => (b.jev_probability ?? -1) - (a.jev_probability ?? -1) || a.id.localeCompare(b.id));
       const rankById = new Map(ranked.map((candidate, index) => [candidate.id, index + 1]));

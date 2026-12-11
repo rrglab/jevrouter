@@ -1,0 +1,68 @@
+{
+  "request": {
+    "workloadId": "synthetic-batch",
+    "workloadVersion": "v1",
+    "acceptedJobs": 100,
+    "evidenceKind": "scenario",
+    "maxEvidenceAgeHours": 24,
+    "windowHours": 2,
+    "minQuality": 0.8,
+    "maxP95Ms": 100,
+    "minSamples": 30,
+    "baselineId": "gpu",
+    "maxTotalUsd": 100,
+    "allowedRegions": [
+      "example"
+    ]
+  },
+  "offers": [
+    {
+      "id": "gpu",
+      "hardware": "gpu",
+      "evidenceKind": "scenario",
+      "region": "example",
+      "workloadId": "synthetic-batch",
+      "workloadVersion": "v1",
+      "evidenceRef": "synthetic-not-observed",
+      "quoteRef": "synthetic-not-quoted",
+      "verifiedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T03:00:00Z",
+      "attempts": 200,
+      "accepted": 195,
+      "p95Ms": 20,
+      "measuredAttemptsPerHour": 1000,
+      "availableHours": 2,
+      "maxAttempts": 2000,
+      "variableUsdPerAttempt": 0.1,
+      "fixedUsd": 10,
+      "switchingUsd": 0,
+      "available": true,
+      "termsApproved": true,
+      "privacyApproved": true
+    },
+    {
+      "id": "cpu",
+      "hardware": "cpu",
+      "evidenceKind": "scenario",
+      "region": "example",
+      "workloadId": "synthetic-batch",
+      "workloadVersion": "v1",
+      "evidenceRef": "synthetic-not-observed",
+      "quoteRef": "synthetic-not-quoted",
+      "verifiedAt": "2026-01-01T00:00:00Z",
+      "expiresAt": "2026-01-01T03:00:00Z",
+      "attempts": 200,
+      "accepted": 195,
+      "p95Ms": 80,
+      "measuredAttemptsPerHour": 1000,
+      "availableHours": 2,
+      "maxAttempts": 2000,
+      "variableUsdPerAttempt": 0.02,
+      "fixedUsd": 0,
+      "switchingUsd": 2,
+      "available": true,
+      "termsApproved": true,
+      "privacyApproved": true
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## Start here
 
-Choose between models, tools and agents using typed routing decisions. This is the rrglab fork of JevRouter. Requires Git and Node.js 20+. Try the offline demo before configuring a paid provider. For a pinned snapshot, use the [clean rrglab source release](https://github.com/rrglab/jevrouter/releases/tag/source-v0.1.0-r1). The badges and separately labelled upstream examples below refer to upstream and are not evidence for this fork.
+Choose between models, tools and agents using typed routing decisions. This is the rrglab fork of JevRouter. Requires Git and Node.js 20+. Try the offline demo before configuring a paid provider. For a pinned snapshot, use the [clean rrglab source release](https://github.com/rrglab/jevrouter/releases/tag/source-v0.1.0-r1). Upstream links and measurements are labelled separately and are not evidence for this fork.
 
 ```sh
 git clone https://github.com/rrglab/jevrouter.git
@@ -23,14 +23,15 @@ The demo returns a labelled decision-only JSON result; no API key is needed. Thi
 
 **Faster agent decisions.** Models, subagents, skills, MCP tools, CLIs and plugins become one candidate set — Jev answers one typed Choice question, JevRouter enforces availability, permissions, risk and confirmation around it.
 
+[![Fork CI](https://github.com/rrglab/jevrouter/actions/workflows/ci.yml/badge.svg)](https://github.com/rrglab/jevrouter/actions/workflows/ci.yml)
 [![Upstream CI](https://github.com/BillionsBobby/JevRouter/actions/workflows/ci.yml/badge.svg)](https://github.com/BillionsBobby/JevRouter/actions/workflows/ci.yml)
-[![Website](https://img.shields.io/badge/website-jevrouter.co-blue)](https://www.jevrouter.co/)
+[![Upstream website](https://img.shields.io/badge/website-jevrouter.co-blue)](https://www.jevrouter.co/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Node.js ≥ 20](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=node.js&logoColor=white)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6?logo=typescript&logoColor=white)](tsconfig.json)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[Website](https://www.jevrouter.co/) · [Offline start](#start-here) · [Upstream quickstart](#quickstart) · [Benchmark](#benchmark) · [Cookbook](docs/cookbook/README.md) · [Documentation](#documentation) · [中文](#中文介绍)
+[Upstream website](https://www.jevrouter.co/) · [Offline start](#start-here) · [Upstream quickstart](#quickstart) · [Benchmark](#benchmark) · [Cookbook](docs/cookbook/README.md) · [Documentation](#documentation) · [中文](#中文介绍)
 
 </div>
 
@@ -38,7 +39,7 @@ The demo returns a labelled decision-only JSON result; no API key is needed. Thi
 
 ## Why JevRouter
 
-Agents waste reasoning tokens on a question a fast decision model answers better: **which capability should handle this next?** JevRouter puts [Jev](https://www.jevrouter.co/) — a System One model that turns structured state into typed decisions with probability distributions — in front of your tools, while your reasoning model stays the execution and fallback layer.
+Agents waste reasoning tokens on a question a fast decision model answers better: **which capability should handle this next?** JevRouter puts [Jev (upstream)](https://www.jevrouter.co/) — a System One model that turns structured state into typed decisions with probability distributions — in front of your tools, while your reasoning model stays the execution and fallback layer.
 
 The key contract is simple: **Jev owns the decision probabilities; JevRouter owns availability, permissions, risk and confirmation.** Router fields live under `router`, while the original `probabilities`, `confidence`, and complete provider response remain intact. Filtered candidates are never re-normalized.
 
@@ -50,7 +51,11 @@ The key contract is simple: **Jev owns the decision probabilities; JevRouter own
 
 ![JevRouter Architecture](docs/assets/jevrouter-architecture.png)
 
-## Solland regional compute intelligence (experimental)
+## rrglab fork additions
+
+The regional compute research, Compute Scout, SmartGateway, task-first model selection and subscription quota routing below are fork capabilities, not upstream benchmarks.
+
+### Solland regional compute intelligence (experimental)
 
 An offline, source-labelled network model estimates recursive compute demand (`R_S = bpc`), regional capacity attraction (`eta`), economic attraction (`mu`), constrained cross-region allocation, unmet demand and price-aware placement candidates. This follows the two distinct feedback mechanisms in the [Solland's Paradox research framing](AGENTS.md); Jevons is a possible amplifier, **not** the definition. No provider calls, orders or external execution occur. The included inputs are **synthetic**, not live market evidence; elasticities remain hypotheses until independently measured.
 
@@ -83,6 +88,51 @@ node dist/cli.js compute scout --sources all --salad-org YOUR_ORG --salad-gpu-cl
 
 **Important:** Raw marketplace listings are intentionally separate from `ComputeSnapshot`. GPU offers, provider-wide Akash counts, model token prices, Salad overlapping capacity tiers, and Lambda regional availability booleans cannot safely be equated with calibrated effective compute capacity or unserved demand. Convert to normalized workload-specific CU only after benchmarks, latency/accessibility checks, and independent demand measurements.
 
+### AnyJev decision provider (experimental)
+
+The optional `anyjev` provider integrates Nokia's [AnyJev](https://github.com/nokia-applied-research/AnyJev)
+Tacit HTTP batch API (Apache-2.0, [fork](https://github.com/rrglab/AnyJev),
+source 35311c58955716cb8955ce1368a665988bc63735). With an already authorized local
+Tacit service running on loopback:
+
+```sh
+export ANYJEV_MODEL=morriszjm/Tacit-1.7B
+export ANYJEV_API_URL=http://127.0.0.1:8100/v1/decide
+node dist/cli.js route --provider anyjev --request "Find original sources" --candidates '[{"name":"search_web","description":"Find original sources"},{"name":"summarize","description":"Condense notes"}]'
+```
+
+Choice, ordered Score (expected zero-based level), and Noul (Yes probability)
+are mapped without renormalization; malformed responses fail closed. The raw
+batch response and one_forward/cot route are preserved. The model identity is
+operator-configured, not attested by the upstream HTTP response. The endpoint
+is loopback-only and redirects are rejected; no hosted keys, automatic model
+download, deployment, or execution authority. Existing router policy still
+applies. Provider probabilities are not independently calibrated correctness
+estimates. The adapter targets the Tacit HTTP interface, not the training-free
+Decider L0 API; real-model quality, latency and cost need paired evaluation
+before production selection.
+
+The opt-in `anyjev-l0` provider uses the separate training-free Decider bridge,
+requiring explicit L0 provenance rather than treating Tacit output as L0.
+The bridge binds loopback, loads only a local checkpoint, serializes decisions,
+and uses a content-free prior (not the upstream benchmark's batch prior).
+The L0 client defaults to 120 seconds; configure the actual execution deadline with
+`ANYJEV_L0_TIMEOUT_MS` (or `ANYJEV_TIMEOUT_MS` for Tacit).
+Run with a Python environment containing pinned AnyJev source, numpy, torch
+and transformers:
+
+```sh
+PYTHONPATH=/path/to/AnyJev python integrations/anyjev/l0_server.py --model /path/to/local/checkpoint
+export ANYJEV_L0_MODEL=your-local-model
+node dist/cli.js route --provider anyjev-l0 --request "Find original sources" --candidates '[{"name":"search_web","description":"Find original sources"},{"name":"summarize","description":"Condense notes"}]'
+```
+
+`integrations/anyjev/test_l0_server.py` exercises the real HTTP bridge using a
+synthetic backend. `integrations/anyjev/benchmark.py` compares raw, L0 and Tacit
+readouts on explicitly labelled synthetic routing cases using a single model
+checkpoint. These are exploratory cases, not an independent production holdout.
+
+
 ### SmartGateway (experimental)
 
 The loopback OpenAI-compatible gateway supports explicitly configured upstreams, bounded selection, fallback and local usage receipts. See [SmartGateway setup and limits](docs/smartgateway.md). Catalog observations are not execution authorization or proof of free quota.
@@ -93,7 +143,7 @@ Compute Scout's marketplace prices alone do **not** identify the right model for
 
 `evaluateTaskFitVsFixedModel` compares task-first selection against a fixed-model baseline on identical, independently supplied outcomes, measuring cost and joules per accepted result including failed attempts. Missing paired observations fail closed. Unit tests use synthetic measurements and do not prove live savings.
 
-The accompanying `scripts/compute-scout-report.mjs` validates each snapshot digest and compares supplier observations with a previous snapshot. It reports source failures, new/not-seen listings and measured price/availability changes without inferring capacity creation or loss. Runtime scheduling and durable storage belong to the existing VALO Compute Scout service, **not GitHub Actions**. No cloud account login or provider workload is attempted by the collection CLI.
+The accompanying `scripts/compute-scout-report.mjs` validates each snapshot digest and compares supplier observations with a previous snapshot. It reports source failures, new/not-seen listings and measured price/availability changes without inferring capacity creation or loss. Runtime scheduling and durable storage belong to an external scheduler and store, not this repository or GitHub Actions. No cloud account login or provider workload is attempted by the collection CLI.
 
 ### Dated market signals and compute-as-flexible-load economics
 
@@ -108,6 +158,28 @@ node scripts/compute-opportunity-assess.mjs --input examples/compute-energy-oppo
 
 All example amounts are synthetic. The result distinguishes scenarios from unverified observed candidates, includes break-even revenue per paid GPU-hour and net value per consumed MWh, and does not pretend compute is energy storage. A real project needs independent verification of available operating hours, GPU ownership, power and export rights, workload benchmarks, buyers, contract prices, financing and liquidity. It never authorizes or performs a purchase, grid switch, reservation or deployment.
 
+
+### Intelligence Yield: subscription quota routing
+
+World Commander persists a job's objective and checkpoint; JevRouter ranks
+independent quota pools using measured task fit, remaining allowance in **both**
+quota windows, and explicit billing evidence. Antigravity's Gemini and
+Claude/GPT groups are separate pools; models inside each group share allowance.
+
+```sh
+agy usage --json > /tmp/agy-usage.json
+node dist/cli.js subscription observe --antigravity /tmp/agy-usage.json --observed-at "$(date +%s)"
+node dist/cli.js subscription rank --input /path/to/measured-request.json
+```
+
+The optional `--codex` input is a sanitized World Commander/Factory quota
+observation, not a credentials file. The observer deliberately does not infer
+included-only Antigravity billing from quota metadata. Route inputs require
+explicit approval and confirmed included-only billing; unknown or stale
+observations and missing measured task fit abstain. Rank output is advisory,
+not an execution permit or an API spending authorization. The caller must
+reserve shared capacity, maintain its checkpoints and independently verify
+outcomes. See [World Commander Intelligence Yield](https://github.com/rrglab/world-commander).
 
 ## Benchmark
 
@@ -231,12 +303,13 @@ Strategy knobs: `sequence: "beam"` + `diversity_penalty` (joint sequence search 
 
 | Interface | Entry | Notes |
 |---|---|---|
-| CLI | `route`, `plan`, `discover`, `decision show`, `serve`, `agent` | stdout is one JSON object; exit 0 = selected, 2 = review/no-decision, 1 = error |
+| CLI (decisions) | `route`, `plan`, `decision show` | routing decisions and receipts; route/plan do not invoke selected capabilities |
+| CLI (host operations) | `discover`, `agent setup/doctor/start` | discovery may probe local CLIs; setup can write files, doctor can probe providers, start launches the host |
 | SDK | `route()`, `plan()` | candidates inline or from the local registry |
 | HTTP | `serve --port 8787` | `POST /route`, `GET /capabilities`, `GET /health` |
 | MCP | `serve-mcp` | one `jev_route` tool for MCP-native agents; the caller executes selected capabilities |
-| CLI (execution) | `gateway serve/run/magpie-run` | configured inference forwarding; explicit invocation |
-| CLI (observation) | `gateway ledger`, `compute scout`, `subscription observe/rank` | ledger reporting, read-only observations or advisory ranking; no purchasing authority |
+| CLI (execution) | `gateway serve/run/magpie-run` | SmartGateway is the inference execution layer; explicit invocation |
+| CLI (observation) | `gateway ledger`, `compute scout`, `compute capacity-discover/capacity-rank`, `subscription observe/rank` | ledger reporting, read-only observations or advisory ranking; no purchasing authority |
 
 `route --stdin` accepts a JSON `{request, context?, candidates, input?, actor_permissions?}` object; `--candidates`/`--candidates-file` take JSON/YAML arrays or `{candidates: [...]}`. The same inputs work for `plan`.
 
@@ -339,11 +412,11 @@ What the official docs establish, verified against the live API:
 JevRouter 是一个本地优先的 Agent 能力路由器，将模型、Subagent、Skill、MCP 工具、CLI 和 DSH 插件统一为候选集，由 Jev 做出类型安全的选择，并由 JevRouter 执行权限、风险、可用性和确认策略。核心约定：**Jev 拥有决策概率，JevRouter 拥有可用性、权限、风险与确认**。
 
 - `route` 回答单个选择问题；`plan` 回答"第 1..N 步分别用哪个能力"，支持 serial / batch / decompose 三种模式与 beam 序列搜索等策略。
-- 默认只做决策不执行；中高风险能力默认需要确认；决策与计划回执 append-only 落盘，含溯源哈希。
+- 路由只做决策，不执行所选能力；显式 gateway 命令执行推理，agent start 启动宿主进程；中高风险能力默认需要确认；决策与计划回执 append-only 落盘，含溯源哈希。
 
-在 Toolathlon 的 10 个任务中预测前 5 个有序工具调用：Jev 串行模式位置命中率 **38%**（DeepSeek V4.1 Flash 为 24%），分解+上下文策略提升至 **44%**，速度约快 **5.5 倍**、成本约低 **7 倍**。该实验衡量有序路由预测，不是端到端任务完成率；方法与逐题数据见 [issue #2](https://github.com/BillionsBobby/JevRouter/issues/2)。
+以下为上游实验数据，并非 rrglab fork 的实测结果。在 Toolathlon 的 10 个任务中预测前 5 个有序工具调用：Jev 串行模式位置命中率 **38%**（DeepSeek V4.1 Flash 为 24%），分解+上下文策略提升至 **44%**，速度约快 **5.5 倍**、成本约低 **7 倍**。该实验衡量有序路由预测，不是端到端任务完成率；方法与逐题数据见 [issue #2](https://github.com/BillionsBobby/JevRouter/issues/2)。
 
-快速开始（Node.js 20+）：
+快速开始（Node.js 20+）：以下命令安装上游项目，而不是 rrglab fork。验证 fork 请使用 [离线安装与测试](#start-here)。
 
 ```bash
 npx --yes github:BillionsBobby/JevRouter agent start --agent codex
@@ -360,25 +433,3 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for dev set
 ## License
 
 [MIT](LICENSE).
-
-### Intelligence Yield: subscription quota routing
-
-World Commander persists a job's objective and checkpoint; JevRouter ranks
-independent quota pools using measured task fit, remaining allowance in **both**
-quota windows, and explicit billing evidence. Antigravity's Gemini and
-Claude/GPT groups are separate pools; models inside each group share allowance.
-
-```sh
-agy usage --json > /tmp/agy-usage.json
-node dist/cli.js subscription observe --antigravity /tmp/agy-usage.json --observed-at "$(date +%s)"
-node dist/cli.js subscription rank --input /path/to/measured-request.json
-```
-
-The optional `--codex` input is a sanitized World Commander/Factory quota
-observation, not a credentials file. The observer deliberately does not infer
-included-only Antigravity billing from quota metadata. Route inputs require
-explicit approval and confirmed included-only billing; unknown or stale
-observations and missing measured task fit abstain. Rank output is advisory,
-not an execution permit or an API spending authorization. The caller must
-reserve shared capacity, maintain its checkpoints and independently verify
-outcomes. See [World Commander Intelligence Yield](https://github.com/rrglab/world-commander).

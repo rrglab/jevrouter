@@ -17,11 +17,13 @@ import { probeJev, runPlanRequest, runRouteRequest } from "./route-command.js";
 import { ensureAgentCredentials } from "./credentials.js";
 import { compareComputeAttraction, evaluateComputeForecast, forecastComputeNetwork, planComputePlacement, type ComputeSnapshot, type ObservedComputePeriod } from "./compute-intelligence.js";
 import { grantReport, discoverGrantPrograms, draftGrantApplication } from "./credit-grant-scout.js";
+import { composeCapabilityFit } from "./capability-fit.js";
+import { compareComputeArbitrage } from "./compute-arbitrage.js";
 import { collectComputeMarket, COMPUTE_SCOUT_SOURCES, type ComputeScoutSource } from "./compute-scout.js";
 
 import { discoverCapacityLeads, marketCapacityLeads, rankCapacity, omniRouteLeads, extractOmniCatalog } from "./capacity-scout.js";
 import { parseGatewayConfig, SmartGateway, startSmartGateway, type GatewayRoute } from "./smartgateway-server.js";
-import { endpointsFor, executeWithFallback, resolvePrimary, executeSelectedMagpie } from "./smartgateway-exec.js";
+import { selectGatewayEndpoint, executeWithFallback, resolvePrimary, executeSelectedMagpie } from "./smartgateway-exec.js";
 import type { MagpieTarget } from "./smartgateway.js";
 
 import { parseAntigravityUsage, parseCodexObservation, rankSubscriptionRoutes } from "./subscription-yield.js";
@@ -100,6 +102,26 @@ async function compute(args: string[]): Promise<void> {
     if (out) await writeFile(out,payload,{flag:"wx",mode:0o600}); else console.log(payload);
     return;
   }
+  if (subcommand === "fit") {
+    const file = option(rest,"--input"), asOf = option(rest,"--as-of");
+    if (!file) throw new Error("--input required");
+    const input = JSON.parse(await readFile(file,"utf8"));
+    if (asOf && input.request?.evidenceKind !== "scenario") throw new Error("--as-of is scenario-only");
+    const result = composeCapabilityFit(input.request,input.segments,input.handoffs,input.pools,asOf ? new Date(asOf) : new Date());
+    console.log(JSON.stringify(result,null,2));
+    if (result.status !== "candidate") process.exitCode = 2;
+    return;
+  }
+  if (subcommand === "arbitrage") {
+    const file = option(rest,"--input"), asOf = option(rest,"--as-of");
+    if (!file) throw new Error("--input required");
+    const input = JSON.parse(await readFile(file,"utf8"));
+    if (asOf && input.request?.evidenceKind !== "scenario") throw new Error("--as-of is scenario-only");
+    const result = compareComputeArbitrage(input.request,input.offers,asOf ? new Date(asOf) : new Date());
+    console.log(JSON.stringify(result,null,2));
+    if (result.status !== "candidate") process.exitCode = 2;
+    return;
+  }
   if (subcommand === "capacity-discover") {
     const report = await discoverCapacityLeads();
     const file = option(rest, "--snapshot");
@@ -123,7 +145,7 @@ async function compute(args: string[]): Promise<void> {
     return;
   }
   if (subcommand !== "forecast" && subcommand !== "place" && subcommand !== "backtest") {
-    throw new Error("usage: jevrouter compute scout|credit-grant|capacity-discover|capacity-rank|forecast|place|backtest");
+    throw new Error("usage: jevrouter compute fit|arbitrage|scout|credit-grant|capacity-discover|capacity-rank|forecast|place|backtest");
   }
   const path = option(rest, "--snapshot");
   if (!path) throw new Error("--snapshot is required");
@@ -399,11 +421,19 @@ async function gateway(args: string[]): Promise<void> {
     const order = option(rest, "--order")?.split(",").filter(Boolean);
     const selection = gateway.select({ route, maxCostUsd, minQuality, order });
     if (!selection.length) throw new Error("no eligible endpoint for the request");
-    const origin = new URL(base).origin;
-    const targets = Object.fromEntries(selection.map(n => [n, { baseUrl: `${origin}/gw/${n}/v1`, model: n }]));
-    const resolved = resolvePrimary(gateway.decision(selection[0]!), targets);
-    if (!resolved) throw new Error("primary endpoint rejected by resolveSmartGatewayTarget");
-    const endpoints = selection.map(n => endpointsFor(base, n));
+    const endpoints = [];
+    for (const name of selection) {
+      const upstream = gateway.config.upstreams[name]!;
+      const endpoint = await selectGatewayEndpoint(fetch, base, name,
+        upstream.freeMarket ? gateway.freeModels(name) : undefined);
+      if (!endpoint) continue;
+      const resolved = resolvePrimary(gateway.decision(name), {
+        [name]: { baseUrl: endpoint.baseUrl, model: endpoint.model },
+      });
+      if (resolved) endpoints.push(endpoint);
+    }
+    if (!endpoints.length) throw new Error("no eligible exact catalog model or verified endpoint");
+    const resolved = endpoints[0]!;
     const task = { messages: [{ role: "user" as const, content: request }], maxTokens: Number(option(rest, "--max-tokens") ?? 256), temperature: Number(option(rest, "--temperature") ?? 0) };
     const result = await executeWithFallback(fetch, endpoints, task);
     console.log(JSON.stringify({ selection, resolvedPrimary: resolved.model, ...result, content: result.attempts.find(a => a.ok)?.content }, null, 2));
@@ -478,12 +508,12 @@ Commands:
   capability list
   discover [--skills <dir>] [--mcp <mcp.json>] [--cli git,docker] [--dsh <dir-or-file>]
   decision show <decision-id>
-  route --stdin | --request "..." [--candidates-file ./candidates.json] [--candidates JSON] [--input '{"query":"..."}'] [--actor-permissions read,write] [--provider demo|typesafe|openrouter|open-spark-jev|zuse]
+  route --stdin | --request "..." [--candidates-file ./candidates.json] [--candidates JSON] [--input '{"query":"..."}'] [--actor-permissions read,write] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]
   plan --stdin | --request "..." [--candidates-file ./candidates.json] [--candidates JSON] [--steps 5] [--mode batch|serial]
        [--sequence argmax|beam] [--diversity-penalty 1.0] [--group-by server|type] [--decompose rule] [--thread-context]
-       [--state-detail names|targets] [--provider demo|typesafe|openrouter|open-spark-jev|zuse]
-  serve [--port 8787] [--provider demo|typesafe|openrouter|open-spark-jev|zuse]
-  serve-mcp [--provider demo|typesafe|openrouter|open-spark-jev|zuse]  stdio MCP server for Agents
+       [--state-detail names|targets] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]
+  serve [--port 8787] [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]
+  serve-mcp [--provider demo|typesafe|openrouter|open-spark-jev|anyjev|anyjev-l0|zuse]  stdio MCP server for Agents
   agent setup [--agent codex|claude|cursor|all] [--provider typesafe|openrouter] [--skip-check] [--with-mcp]
   agent start --agent codex|claude|cursor [--request "..."]  check Jev, install Skill, launch host
   agent doctor [--agent codex|claude|cursor|all] [--live]   configuration check; optional real Jev probe
@@ -494,11 +524,15 @@ Commands:
   gateway ledger --path <ledger.jsonl>
   subscription observe --codex <snapshot> --antigravity <usage-json> --observed-at <unix seconds>
   subscription rank --input <request.json>  decision-only independent quota fallback
+  compute capacity-discover [--snapshot <file.json>] [--omniroute-ledger <file> --omniroute-revision <rev>] [--omniroute-catalog <file>] [--out <new-file.json>]
+  compute fit --input <file> [--as-of <scenario-time>]  compare composable capability paths
+  compute arbitrage --input <file.json> [--as-of <scenario-date>]  compare qualified CPU/GPU/NPU/hybrid/API offers
+  compute capacity-rank --input <file.json>  decision-only capacity ranking
   compute forecast --snapshot <file.json> [--periods 7] [--counterfactual]  scenario-only network forecast
   compute place --snapshot <file.json> --origin <region> --units <CU> [--period 0] [--allowed eu,no] [--max-latency-ms 80] [--max-unit-price 2]
   compute backtest --snapshot <file.json> --observations <holdout.json> [--periods 7]  compare to observed and naive baseline
   compute credit-grant discover|report|draft --catalog <json> [--profile <json>] [--events <json>] [--program <id>] [--out <new-file.json>]
-  compute scout [--sources akash,openrouter,nous,freellmapi,inference_market_map,models_dev,deepinfra,zerogpu_ai|all] [--out <new-file.json>] [--timeout-ms 15000]
+  compute scout [--sources akash,openrouter,nous,freellmapi,inference_market_map,models_dev,deepinfra,zerogpu_ai,openface|all] [--out <new-file.json>] [--timeout-ms 15000]
        [--salad-org <org>] [--salad-gpu-classes <id,id>] [--salad-countries <us,ca>] [--zero-spaces owner/space]
 
 Environment:
