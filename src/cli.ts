@@ -513,7 +513,7 @@ Commands:
   compute forecast --snapshot <file.json> [--periods 7] [--counterfactual]  scenario-only network forecast
   compute place --snapshot <file.json> --origin <region> --units <CU> [--period 0] [--allowed eu,no] [--max-latency-ms 80] [--max-unit-price 2]
   compute backtest --snapshot <file.json> --observations <holdout.json> [--periods 7]  compare to observed and naive baseline
-  compute scout [--sources akash,openrouter,nous,freellmapi,inference_market_map,models_dev,deepinfra,zerogpu_ai|all] [--out <new-file.json>] [--timeout-ms 15000]
+  compute scout [--sources akash,openrouter,nous,freellmapi,inference_market_map,models_dev,deepinfra,zerogpu_ai,openface|all] [--out <new-file.json>] [--timeout-ms 15000]
        [--salad-org <org>] [--salad-gpu-classes <id,id>] [--salad-countries <us,ca>] [--zero-spaces owner/space]
 
 Environment:
