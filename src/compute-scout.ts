@@ -3,7 +3,7 @@ import { discoverFreeLlmCatalog } from "./freellmapi-catalog.js";
 import { MARKET_MAP_URL, MARKET_MAP_IMPORTED_AT, marketMapLeads } from "./inference-market-map.js";
 
 /** Source observations are NOT normalized, deliverable ComputeSnapshot capacity. */
-export const COMPUTE_SCOUT_SOURCES = ["akash", "openrouter", "nous", "salad", "vast", "runpod", "lambda", "shadeform", "zerogpu", "freellmapi", "inference_market_map", "models_dev", "deepinfra", "zerogpu_ai"] as const;
+export const COMPUTE_SCOUT_SOURCES = ["akash", "openrouter", "nous", "salad", "vast", "runpod", "lambda", "shadeform", "zerogpu", "freellmapi", "inference_market_map", "models_dev", "deepinfra", "zerogpu_ai", "openface"] as const;
 export type ComputeScoutSource = typeof COMPUTE_SCOUT_SOURCES[number];
 
 export interface ComputeMarketObservation {
@@ -102,7 +102,7 @@ export async function collectComputeMarket(options: ComputeScoutOptions = {}, de
   const transport = dependencies.fetch ?? globalThis.fetch;
   const observations: ComputeMarketObservation[] = [];
   const results: ComputeScoutSourceResult[] = [];
-  const fetchJson = async (url: string, init: RequestInit = {}): Promise<unknown> => {
+  const fetchText = async (url: string, init: RequestInit = {}): Promise<string> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -110,9 +110,12 @@ export async function collectComputeMarket(options: ComputeScoutOptions = {}, de
       if (!response.ok) throw new FetchFailure(response.status);
       const raw = await response.text();
       if (raw.length > 12_000_000) throw new Error("response exceeds 12 MB limit");
-      try { return JSON.parse(raw) as unknown; }
-      catch { throw new Error("invalid JSON response"); }
+      return raw;
     } finally { clearTimeout(timer); }
+  };
+  const fetchJson = async (url: string, init: RequestInit = {}): Promise<unknown> => {
+    try { return JSON.parse(await fetchText(url, init)) as unknown; }
+    catch (error) { if (error instanceof SyntaxError) throw new Error("invalid JSON response"); throw error; }
   };
   const auth = (source: keyof NonNullable<ComputeScoutOptions["credentials"]>): string | null => str(options.credentials?.[source]);
   const bearer = (token: string): HeadersInit => ({ Authorization: `Bearer ${token}` });
@@ -329,6 +332,31 @@ export async function collectComputeMarket(options: ComputeScoutOptions = {}, de
           }));
         }
         partial = true;
+      } else if (source === "openface") {
+        const url = "https://openface.co/api/v1/snapshot/catalog.jsonl";
+        const raw = await fetchText(url);
+        const digest = createHash("sha256").update(raw).digest("hex");
+        const seen = new Set<string>();
+        for (const line of raw.split(/\r?\n/).filter(l => l.trim())) {
+          const entry = obj(JSON.parse(line));
+          const m = obj(entry.manifest);
+          const id = str(m.repo_id), rev = str(m.revision), hash = str(m.infohash_v2);
+          if (m.schema_version !== "openface.manifest.v1" || !id || !rev || !hash || !/^[a-f0-9]{64}$/.test(hash) || !["model", "dataset"].includes(String(m.repo_type))) throw new Error("invalid OpenFace manifest listing");
+          if (m.repo_type !== "model") continue;
+          const reference = `${id}@${rev}`;
+          if (seen.has(reference)) throw new Error("duplicate OpenFace model revision");
+          seen.add(reference);
+          observations.push(record(source, url, now, {
+            reference, kind: "model_catalog", region: null, country: null, gpuType: null,
+            availableGpus: null, availability: null, priceUsdPerGpuHour: null,
+            priceUsdPerMillionInputTokens: null, priceUsdPerMillionOutputTokens: null,
+            capacityBasis: "catalog_only", details: { repoId: id, revision: rev, infohashV2: hash,
+              license: str(m.license), bytes: count(m.total_size_bytes), catalogDigest: digest,
+              upstreamWitnessCount: count(entry.verified_witnesses), authority: "none", provenance: "archive_catalog_unverified" },
+          }));
+        }
+        if (!seen.size) throw new Error("OpenFace model catalog empty");
+        partial = true; // Archive listings are not inference capacity, trust attestations or availability.
       } else if (source === "freellmapi") {
         const catalog = await discoverFreeLlmCatalog(transport, new Date(now), timeoutMs);
         if (catalog.status !== "ok") throw new Error("signed public catalog unavailable or invalid");
