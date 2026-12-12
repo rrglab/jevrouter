@@ -49,8 +49,8 @@ test("free pool guards each call against current evidence, preserves model, and 
   const stream=await send({...body,stream:true,stream_options:{include_usage:true},chat_template_kwargs:{preserve_thinking:true},name:"mausbot"});
   assert.equal(stream.status,200);assert.match(stream.headers.get("content-type")!,/text\/event-stream/);
   assert.equal(stream.headers.get("x-smartgateway-stream-mode"),"buffered");
-  assert.equal(stream.headers.get("x-smartgateway-ignored-option"),"chat_template_kwargs.preserve_thinking");
-  assert.equal(forwarded.stream,false);assert.equal(forwarded.stream_options,undefined);assert.equal(forwarded.chat_template_kwargs,undefined);assert.equal(forwarded.name,undefined);
+  assert.equal(stream.headers.get("x-smartgateway-forwarded-option"),"chat_template_kwargs.preserve_thinking");
+  assert.equal(forwarded.stream,true);assert.deepEqual(forwarded.stream_options,{include_usage:true});assert.deepEqual(forwarded.chat_template_kwargs,{preserve_thinking:true});assert.equal(forwarded.name,undefined);
   const wire=await stream.text();const frames=wire.split("\n\n").filter(x=>x.startsWith("data: {")).map(x=>JSON.parse(x.slice(6)));
   assert.equal(frames[0].choices[0].delta.content,"test");assert.equal(frames[0].choices[0].delta.tool_calls[0].index,0);assert.equal(frames[0].choices[0].delta.reasoning_content,"reason");assert.equal(frames[1].choices[0].finish_reason,"tool_calls");assert.equal(frames[2].usage.prompt_tokens,1);assert.ok(wire.endsWith("data: [DONE]\n\n"));
   const plain=await send({...body,stream:true});assert.equal(plain.status,200);assert.doesNotMatch(await plain.text(),/"usage"/);assert.equal(calls,3);
@@ -59,4 +59,28 @@ test("free pool guards each call against current evidence, preserves model, and 
   assert.equal(calls,3);
   assert.deepEqual((await (await fetch(base+"/models")).json()).data,[]);
  }finally{await handle.close();await new Promise<void>(r=>server.close(()=>r()));await rm(dir,{recursive:true,force:true});}
+});
+
+test("Nous SSE relays before upstream finishes, records actual usage, and rejects incomplete streams",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"jev-native-"));
+ const path=join(dir,"catalog.json");await writeFile(path,JSON.stringify(evidence([free])));
+ let release:()=>void=()=>{};let mode="normal";let calls=0;let forwarded:any;
+ const server=createServer(async(req,res)=>{
+   calls++;const chunks=[];for await(const c of req)chunks.push(c);forwarded=JSON.parse(Buffer.concat(chunks).toString());
+   res.writeHead(200,{"content-type":"text/event-stream"});res.write('data: {"choices":[{"index":0,"delta":{"content":"first"},"finish_reason":null}]}\n\n');
+   if(mode==="broken"){res.end();return;}
+   await new Promise<void>(r=>{release=r;});
+   res.end('data: {"choices":[{"index":0,"delta":{"content":"second"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}\n\ndata: [DONE]\n\n');
+ });
+ await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
+ const gw=new SmartGateway({schema:"smartgateway.config.v1",upstreams:{pool:{model:"free-market",baseUrl:`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`,route:"FREE",maxCostUsd:0,freeMarket:{provider:"nous",evidencePath:path}}}});
+ const h=await startSmartGateway(gw,{port:0});const send=()=>fetch(h.url+"/gw/pool/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({model:free.id,messages:[{role:"user",content:"test"}],stream:true,stream_options:{include_usage:true},chat_template_kwargs:{preserve_thinking:true}}),signal:AbortSignal.timeout(5000)});
+ try{
+   const r=await send();assert.equal(r.headers.get("x-smartgateway-stream-mode"),"native");const rd=r.body!.getReader();const first=await rd.read();assert.match(new TextDecoder().decode(first.value),/first/);assert.doesNotMatch(new TextDecoder().decode(first.value),/second/);
+   assert.deepEqual(forwarded.chat_template_kwargs,{preserve_thinking:true});assert.equal(forwarded.stream,true);release();
+   let rest="";while(true){const a=await rd.read();if(a.done)break;rest+=new TextDecoder().decode(a.value);}
+   assert.match(rest,/second/);assert.match(rest,/prompt_tokens/);assert.match(rest,/\[DONE\]/);await new Promise(r=>setTimeout(r,30));
+   assert.equal(gw.recent().at(-1)?.promptTokens,10);assert.equal(gw.recent().at(-1)?.streamMode,"native");assert.equal(gw.recent().at(-1)?.ok,true);
+   mode="broken";const broken=await (await send()).text();assert.match(broken,/stream_error/);assert.doesNotMatch(broken,/\[DONE\]/);await new Promise(r=>setTimeout(r,30));assert.equal(gw.recent().at(-1)?.ok,false);assert.equal(calls,2);
+ }finally{release();await h.close();await new Promise<void>(r=>server.close(()=>r()));await rm(dir,{recursive:true,force:true});}
 });
