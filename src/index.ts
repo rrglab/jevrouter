@@ -66,3 +66,5 @@ export * from "./compute-arbitrage.js";
 export * from "./capability-fit.js";
 
 export * from "./energy-scout.js";
+
+export * from "./physical-route-fit.js";
