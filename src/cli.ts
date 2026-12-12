@@ -18,6 +18,7 @@ import { ensureAgentCredentials } from "./credentials.js";
 import { compareComputeAttraction, evaluateComputeForecast, forecastComputeNetwork, planComputePlacement, type ComputeSnapshot, type ObservedComputePeriod } from "./compute-intelligence.js";
 import { grantReport, discoverGrantPrograms, draftGrantApplication } from "./credit-grant-scout.js";
 import { composeCapabilityFit } from "./capability-fit.js";
+import { collectEnergyMarket } from "./energy-scout.js";
 import { compareComputeArbitrage } from "./compute-arbitrage.js";
 import { collectComputeMarket, COMPUTE_SCOUT_SOURCES, type ComputeScoutSource } from "./compute-scout.js";
 
@@ -112,6 +113,15 @@ async function compute(args: string[]): Promise<void> {
     if (result.status !== "candidate") process.exitCode = 2;
     return;
   }
+  if (subcommand === "energy-scout") {
+    const zones = option(rest,"--zones"), start=option(rest,"--start"), end=option(rest,"--end");
+    if (!zones || !start || !end) throw new Error("--zones, --start and --end required");
+    const snapshot = await collectEnergyMarket(zones.split(","),start,end);
+    const out=option(rest,"--out"), payload=JSON.stringify(snapshot,null,2)+"\n";
+    if(out) await writeFile(out,payload,{flag:"wx",mode:0o600}); else console.log(payload);
+    if(!snapshot.results.some(r=>r.status==="ok" || r.status==="partial")) process.exitCode=2;
+    return;
+  }
   if (subcommand === "arbitrage") {
     const file = option(rest,"--input"), asOf = option(rest,"--as-of");
     if (!file) throw new Error("--input required");
@@ -145,7 +155,7 @@ async function compute(args: string[]): Promise<void> {
     return;
   }
   if (subcommand !== "forecast" && subcommand !== "place" && subcommand !== "backtest") {
-    throw new Error("usage: jevrouter compute fit|arbitrage|scout|credit-grant|capacity-discover|capacity-rank|forecast|place|backtest");
+    throw new Error("usage: jevrouter compute fit|arbitrage|energy-scout|scout|credit-grant|capacity-discover|capacity-rank|forecast|place|backtest");
   }
   const path = option(rest, "--snapshot");
   if (!path) throw new Error("--snapshot is required");
