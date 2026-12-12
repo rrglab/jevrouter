@@ -58,6 +58,8 @@ export interface LedgerEntry {
   error?: string;
   retryAfterSeconds?: number;
   quotaBlocked?: boolean;
+  streamMode?: "native" | "buffered";
+  usageReported?: boolean;
 }
 
 const NAME = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -166,13 +168,14 @@ export class SmartGateway {
   }
 
   /** Forward an OpenAI-compatible chat completion to one upstream and record the ledger entry. */
-  async complete(name: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<{ status: number; payload: unknown; entry: LedgerEntry }> {
+  async complete(name: string, body: Record<string, unknown>, signal?: AbortSignal, streamSink?: (response: Response) => Promise<unknown>): Promise<{ status: number; payload: unknown; entry: LedgerEntry }> {
     const u = this.config.upstreams[name];
     const started = Date.now();
     const digest = createHash("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 16);
     const base: LedgerEntry = { ts: new Date().toISOString(), name, model: u?.model ?? "?", route: u?.route ?? "ECONOMY", ok: false, status: 0, latencyMs: 0, promptTokens: 0, completionTokens: 0, costUsd: 0, requestDigest: digest };
     if (!u) return { status: 404, payload: { error: `unknown upstream ${name}` }, entry: this.record({ ...base, error: "unknown upstream" }) };
     let model = u.model;
+    const native = !!streamSink && u.freeMarket?.provider === "nous" && body.stream === true;
     if (u.freeMarket) {
       const reject = (reason: string, status = 403) => ({
         status, payload: { error: { message: reason, type: "free_market_guard" } },
@@ -184,7 +187,15 @@ export class SmartGateway {
       base.model = model;
       // Free-only text/function calls; do not forward billing-sensitive extensions.
       const allowed = new Set(["model","messages","max_tokens","max_completion_tokens","temperature","top_p","stop","frequency_penalty","presence_penalty","seed","stream","tools","tool_choice","parallel_tool_calls","response_format","reasoning","reasoning_effort","include_reasoning"]);
-      if (Object.keys(body).some(k=>!allowed.has(k)) || body.stream === true ||
+      if (u.freeMarket.provider === "nous") {
+        allowed.add("chat_template_kwargs");
+        if (native) allowed.add("stream_options");
+      }
+      if (Object.hasOwn(body,"chat_template_kwargs") && !validThinkingHint(body.chat_template_kwargs))
+        return reject("unsupported chat_template_kwargs",400);
+      if (Object.hasOwn(body,"stream_options") && (!native || !validStreamOptions(body.stream_options)))
+        return reject("unsupported stream_options",400);
+      if (Object.keys(body).some(k=>!allowed.has(k)) || (body.stream === true && !native) ||
           !Array.isArray(body.messages) || !body.messages.every(m=>m && typeof m==="object" &&
             ["system","developer","user","assistant","tool"].includes(m.role) &&
             (typeof m.content==="string" || m.content===null || m.content===undefined ||
@@ -202,11 +213,17 @@ export class SmartGateway {
     if (quota) quota.probing = true;
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (u.apiKeyEnv) { const key = process.env[u.apiKeyEnv]; if (key?.trim()) headers.authorization = `Bearer ${key.trim()}`; }
-    let status = 502; let payload: unknown; let error: string | undefined; let retryAfterSeconds: number | undefined;
+    let status = 502; let payload: unknown; let error: string | undefined; let retryAfterSeconds: number | undefined; let streamMode: LedgerEntry["streamMode"];
     try {
       const response = await fetch(`${u.baseUrl}/chat/completions`, { method: "POST", headers, body: JSON.stringify({ ...body, model }), redirect: "error", signal: signal ?? AbortSignal.timeout(120_000) });
       status = response.status;
-      payload = await response.json().catch(() => ({ error: "non-json upstream response" }));
+      if(native && response.ok && response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
+        streamMode="native";
+        payload=await streamSink!(response);
+      } else {
+        if(native && response.ok) streamMode="buffered";
+        payload = await response.json().catch(() => ({ error: "non-json upstream response" }));
+      }
       if (!response.ok) error = `upstream HTTP ${response.status}`;
       if (status === 429) {
         const header = response.headers.get("retry-after");
@@ -216,13 +233,13 @@ export class SmartGateway {
         retryAfterSeconds = Number.isFinite(seconds) && seconds >= 0 ? Math.max(1,Math.ceil(seconds)) : Math.min(300, 15 * 2 ** Math.min(strikes-1,5));
         this.quota.set(name,{until:Date.now()+retryAfterSeconds*1000,strikes,probing:false});
       }
-    } catch (e) { error = e instanceof Error ? e.message : String(e); }
+    } catch (e) { status=502; error = e instanceof Error ? e.message : String(e); }
     // A response that began before a concurrent 429 must not clear that newer cooldown.
     if (quota && status !== 429 && this.quota.get(name) === quota) this.quota.delete(name);
     const usage = (payload as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | undefined)?.usage;
     const pt = Number(usage?.prompt_tokens ?? 0), ct = Number(usage?.completion_tokens ?? 0);
     const cost = u.pricingUsdPerMillion ? (pt * u.pricingUsdPerMillion[0] + ct * u.pricingUsdPerMillion[1]) / 1_000_000 : u.maxCostUsd === 0 ? 0 : NaN;
-    const entry = this.record({ ...base, ok: status >= 200 && status < 300, status, latencyMs: Date.now() - started, promptTokens: pt, completionTokens: ct, costUsd: Number.isFinite(cost) ? +cost.toFixed(8) : 0, error, ...(retryAfterSeconds === undefined ? {} : {retryAfterSeconds}) });
+    const entry = this.record({ ...base, ok: status >= 200 && status < 300, status, latencyMs: Date.now() - started, promptTokens: pt, completionTokens: ct, costUsd: Number.isFinite(cost) ? +cost.toFixed(8) : 0, error, ...(streamMode ? {streamMode,usageReported:usage!==undefined} : {}), ...(retryAfterSeconds === undefined ? {} : {retryAfterSeconds}) });
     return { status, payload, entry };
   }
 
@@ -245,6 +262,64 @@ async function readBody(req: IncomingMessage): Promise<string> {
 const send = (res: ServerResponse, status: number, value: unknown) => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" }); res.end(`${JSON.stringify(value)}\n`);
 };
+
+function validThinkingHint(x: unknown): boolean {
+  if(!x || typeof x!=="object" || Array.isArray(x))return false;
+  const t=x as Record<string,unknown>;
+  return Object.keys(t).length===1 && typeof t.preserve_thinking==="boolean";
+}
+function validStreamOptions(x: unknown): boolean {
+  if(!x || typeof x!=="object" || Array.isArray(x))return false;
+  const o=x as Record<string,unknown>;
+  return Object.keys(o).every(k=>k==="include_usage") && (!Object.hasOwn(o,"include_usage") || typeof o.include_usage==="boolean");
+}
+/** Relay complete SSE events immediately, preserving deltas and tool calls. No fabricated terminal on failure. */
+async function relayNativeSse(response: Response,res: ServerResponse,includeUsage:boolean):Promise<unknown>{
+  if(!response.body)throw new Error("missing upstream SSE body");
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let pending="",done=false,terminal=false,usage:unknown;
+  const write=async (chunk:string)=>{
+    if(res.destroyed)throw new Error("client disconnected");
+    await new Promise<void>((resolve,reject)=>res.write(chunk,e=>e?reject(e):resolve()));
+  };
+  res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","x-smartgateway-stream-mode":"native","x-smartgateway-cost-usd":"0"});
+  res.flushHeaders();
+  try{
+    const frame=async (raw:string)=>{
+      const data=raw.split(/\r?\n/).filter(l=>l.startsWith("data:")).map(l=>l.slice(5).replace(/^ /,"")).join("\n");
+      if(!data){await write(raw+"\n\n");return;}
+      if(data==="[DONE]"){if(!terminal)throw new Error("SSE ended without terminal choice");done=true;return;}
+      if(done)throw new Error("SSE data after terminal");
+      const x=JSON.parse(data);
+      if(x.error)throw new Error("upstream SSE error");
+      if(x.usage!=null)usage=x.usage;
+      if(Array.isArray(x.choices)&&x.choices.some((c:any)=>c?.finish_reason!=null))terminal=true;
+      if(!includeUsage && x.usage!=null){
+        if(Array.isArray(x.choices)&&x.choices.length===0)return;
+        delete x.usage;
+        await write("data: "+JSON.stringify(x)+"\n\n");
+      }else await write(raw+"\n\n");
+    };
+    while(true){
+      const r=await reader.read();
+      pending+=r.done?decoder.decode():decoder.decode(r.value,{stream:true});
+      let m:RegExpExecArray|null;
+      while((m=/\r?\n\r?\n/.exec(pending))){
+        if(m.index>MAX_BODY)throw new Error("SSE event too large");
+        const raw=pending.slice(0,m.index);pending=pending.slice(m.index+m[0].length);await frame(raw);
+      }
+      if(pending.length>MAX_BODY)throw new Error("SSE event too large");
+      if(r.done)break;
+    }
+    if(pending.trim())throw new Error("truncated SSE event");
+    if(!done||!terminal)throw new Error("incomplete upstream SSE");
+    res.end("data: [DONE]\n\n");
+    return {usage};
+  }catch(e){
+    if(!res.destroyed&&!res.writableEnded)res.end('data: {"error":{"message":"upstream stream interrupted","type":"stream_error"}}\n\n');
+    throw e;
+  }finally{await reader.cancel().catch(()=>undefined);reader.releaseLock();}
+}
 
 /** Adapt the transport locally; do not forward unverified provider-specific options. */
 function sendBufferedChatSse(res: ServerResponse, payload: unknown, includeUsage: boolean) {
@@ -279,7 +354,7 @@ export async function startSmartGateway(gateway: SmartGateway, options: { port: 
       }
       if (req.method === "POST" && parts[3] === "chat" && parts[4] === "completions") {
         const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
-        let bufferedSse=false,includeUsage=false;
+        let bufferedSse=false,includeUsage=false,nativeSse=false;
         if(gateway.config.upstreams[name]!.freeMarket){
           if(!body || typeof body!=="object" || Array.isArray(body)) return send(res,400,{error:"invalid request body"});
           if(Object.hasOwn(body,"name")){
@@ -287,22 +362,32 @@ export async function startSmartGateway(gateway: SmartGateway, options: { port: 
             delete body.name;
           }
           if(Object.hasOwn(body,"chat_template_kwargs")){
-            const t=body.chat_template_kwargs as Record<string,unknown>|null;
-            if(!t || typeof t!=="object" || Array.isArray(t) || Object.keys(t).length!==1 || typeof t.preserve_thinking!=="boolean") return send(res,400,{error:"unsupported chat_template_kwargs"});
-            // Recognize this local-client hint, but do not claim upstream template support.
-            delete body.chat_template_kwargs;
-            res.setHeader("x-smartgateway-ignored-option","chat_template_kwargs.preserve_thinking");
+            if(!validThinkingHint(body.chat_template_kwargs))return send(res,400,{error:"unsupported chat_template_kwargs"});
+            if(gateway.config.upstreams[name]!.freeMarket?.provider==="nous"){
+              res.setHeader("x-smartgateway-forwarded-option","chat_template_kwargs.preserve_thinking");
+            }else{
+              delete body.chat_template_kwargs;
+              res.setHeader("x-smartgateway-ignored-option","chat_template_kwargs.preserve_thinking");
+            }
           }
           if(Object.hasOwn(body,"stream") && typeof body.stream!=="boolean") return send(res,400,{error:"invalid stream"});
           if(Object.hasOwn(body,"stream_options")){
             const o=body.stream_options as Record<string,unknown>|null;
-            if(body.stream!==true || !o || typeof o!=="object" || Array.isArray(o) || Object.keys(o).some(k=>k!=="include_usage") || (Object.hasOwn(o,"include_usage") && typeof o.include_usage!=="boolean")) return send(res,400,{error:"unsupported stream_options"});
-            includeUsage=o.include_usage===true;
+            if(body.stream!==true || !validStreamOptions(o)) return send(res,400,{error:"unsupported stream_options"});
+            includeUsage=o!.include_usage===true;
             delete body.stream_options;
           }
-          if(body.stream===true){bufferedSse=true;body.stream=false;}
+          if(body.stream===true){
+            bufferedSse=true;
+            nativeSse=gateway.config.upstreams[name]!.freeMarket?.provider==="nous";
+            if(nativeSse)body.stream_options={include_usage:true};
+            else body.stream=false;
+          }
         }
-        const { status, payload, entry } = await gateway.complete(name, body);
+        const abort=new AbortController();
+        res.once("close",()=>{if(!res.writableEnded)abort.abort();});
+        const { status, payload, entry } = await gateway.complete(name, body, AbortSignal.any([abort.signal,AbortSignal.timeout(120_000)]),nativeSse?(r)=>relayNativeSse(r,res,includeUsage):undefined);
+        if(res.headersSent||res.destroyed)return;
         res.setHeader("x-smartgateway-latency-ms", String(entry.latencyMs));
         res.setHeader("x-smartgateway-cost-usd", String(entry.costUsd));
         if (entry.retryAfterSeconds !== undefined) res.setHeader("retry-after", String(entry.retryAfterSeconds));
@@ -310,7 +395,7 @@ export async function startSmartGateway(gateway: SmartGateway, options: { port: 
         return send(res, status, payload);
       }
       return send(res, 404, { error: "not_found" });
-    } catch (e) { send(res, 400, { error: e instanceof Error ? e.message : String(e) }); }
+    } catch (e) { if(!res.headersSent&&!res.destroyed)send(res, 400, { error: e instanceof Error ? e.message : String(e) });else if(!res.writableEnded)res.destroy(); }
   });
   await new Promise<void>(resolve => server.listen(options.port, host, resolve));
   const address = server.address();
