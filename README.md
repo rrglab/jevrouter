@@ -181,9 +181,9 @@ not an execution permit or an API spending authorization. The caller must
 reserve shared capacity, maintain its checkpoints and independently verify
 outcomes. See [World Commander Intelligence Yield](https://github.com/rrglab/world-commander).
 
-## Benchmark
+## Benchmark (upstream, not fork evidence)
 
-Upstream measurements (not measured on the rrglab fork): first-5 tool-call prediction on 10 Toolathlon tasks (real tool inventories from 9 live MCP servers, Jev `typesafe/jev-1.13-20260917` vs DeepSeek V4.1 Flash):
+Upstream experiment on 10 Toolathlon tasks (BillionsBobby/JevRouter issue #2 / PR #9), not measured on this fork. It measures ordered routing decisions, not end-to-end task completion. First-5 tool-call prediction (real tool inventories from 9 live MCP servers, Jev `typesafe/jev-1.13-20260917` vs DeepSeek V4.1 Flash):
 
 | Metric | Jev serial | Jev decompose + thread | DeepSeek V4.1 Flash |
 |---|---|---|---|
@@ -197,6 +197,26 @@ Batch mode with beam sequence selection (`--sequence beam`) lifts position-wise 
 ## Quickstart
 
 The commands in this section install or run the upstream project, not rrglab’s fork. For rrglab verification use the [offline start](#start-here); use live checks or installation only when explicitly authorized.
+
+**Fork equivalent (rrglab):** there is no npx install for this fork. Clone and build it, then use the fork CLI for the same operations:
+
+```sh
+git clone https://github.com/rrglab/jevrouter.git
+cd jevrouter
+npm ci
+npm run build
+node dist/cli.js agent start --agent codex
+# Without launching a host:
+node dist/cli.js agent setup
+node dist/cli.js agent doctor --live
+# Route/plan with explicit keys (the fork CLI takes the same options):
+OPENROUTER_API_KEY="your-key" node dist/cli.js route --provider openrouter \
+  --request "Find original sources before summarizing" \
+  --candidates '[{"name":"search_web","description":"Find web sources"},{"name":"summarize","description":"Summarize existing sources"}]'
+OPENROUTER_API_KEY="your-key" node dist/cli.js plan --provider openrouter \
+  --request "Search sources about Jev, summarize them, save to notes.md" \
+  --candidates-file candidates.json --steps 3 --mode serial
+```
 
 Node.js 20+ required. JevRouter accepts either the official Jev API or an OpenRouter key. The key is entered interactively when no matching environment variable is already exported.
 
@@ -307,7 +327,7 @@ Strategy knobs: `sequence: "beam"` + `diversity_penalty` (joint sequence search 
 | CLI (host operations) | `discover`, `agent setup/doctor/start` | discovery may probe local CLIs; setup can write files, doctor can probe providers, start launches the host |
 | SDK | `route()`, `plan()` | candidates inline or from the local registry |
 | HTTP | `serve --port 8787` | `POST /route`, `GET /capabilities`, `GET /health` |
-| MCP | `serve-mcp` | one `jev_route` tool for MCP-native agents; the caller executes selected capabilities |
+| MCP | `serve-mcp` | one `jev_route` tool for MCP-native agents; `jev_route` itself never executes anything — the calling agent remains responsible for execution |
 | CLI (execution) | `gateway serve/run/magpie-run` | SmartGateway is the inference execution layer; explicit invocation |
 | CLI (observation) | `gateway ledger`, `compute scout`, `compute capacity-discover/capacity-rank`, `subscription observe/rank` | ledger reporting, read-only observations or advisory ranking; no purchasing authority |
 
@@ -416,7 +436,7 @@ JevRouter 是一个本地优先的 Agent 能力路由器，将模型、Subagent�
 
 以下为上游实验数据，并非 rrglab fork 的实测结果。在 Toolathlon 的 10 个任务中预测前 5 个有序工具调用：Jev 串行模式位置命中率 **38%**（DeepSeek V4.1 Flash 为 24%），分解+上下文策略提升至 **44%**，速度约快 **5.5 倍**、成本约低 **7 倍**。该实验衡量有序路由预测，不是端到端任务完成率；方法与逐题数据见 [issue #2](https://github.com/BillionsBobby/JevRouter/issues/2)。
 
-快速开始（Node.js 20+）：以下命令安装上游项目，而不是 rrglab fork。验证 fork 请使用 [离线安装与测试](#start-here)。
+快速开始（Node.js 20+）：以下命令安装上游项目，而不是 rrglab fork。验证 fork 请使用 [离线安装与测试](#start-here)。本仓库没有 npx 安装；请 clone 并构建后使用 `dist/cli.js`（例如 `git clone https://github.com/rrglab/jevrouter.git && cd jevrouter && npm ci && npm run build`，然后 `node dist/cli.js agent start --agent codex`）。
 
 ```bash
 npx --yes github:BillionsBobby/JevRouter agent start --agent codex
