@@ -24,11 +24,12 @@ test("free pool guards each call against current evidence, preserves model, and 
  const path=join(dir,"catalog.json");
  let calls=0;
  let model="";
+ let forwarded:any;
  const server=createServer(async(req,res)=>{
   calls++;const chunks=[];for await(const c of req)chunks.push(c);
-  const b=JSON.parse(Buffer.concat(chunks).toString()); model=b.model;
+  const b=JSON.parse(Buffer.concat(chunks).toString()); model=b.model; forwarded=b;
   res.setHeader("content-type","application/json");
-  res.end(JSON.stringify({choices:[{message:{content:"test"}}],usage:{prompt_tokens:1,completion_tokens:1}}));
+  res.end(JSON.stringify({id:"test-completion",model,created:1,choices:[{index:0,message:{role:"assistant",content:"test",reasoning_content:"reason",tool_calls:[{id:"call_1",type:"function",function:{name:"test",arguments:"{}"}}]},finish_reason:"tool_calls"}],usage:{prompt_tokens:1,completion_tokens:1}}));
  });
  await new Promise<void>(r=>server.listen(0,"127.0.0.1",r));
  const port=(server.address() as {port:number}).port;
@@ -42,12 +43,20 @@ test("free pool guards each call against current evidence, preserves model, and 
   const send=(b:object)=>fetch(base+"/chat/completions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});
   assert.equal((await send(body)).status,200);
   assert.equal(model,free.id);assert.equal(calls,1);
-  for(const extra of [{model:"vendor/paid"},{plugins:[{id:"web"}]},{tools:[{type:"web_search"}]},{stream:true},{messages:[{role:"user",content:[{type:"image_url",image_url:{url:"https://example.com"}}]}]}]){
+  for(const extra of [{model:"vendor/paid"},{plugins:[{id:"web"}]},{tools:[{type:"web_search"}]},{stream:true,stream_options:{extra:true}},{chat_template_kwargs:{preserve_thinking:true,other:true}},{chat_template_kwargs:{preserve_thinking:"true"}},{provider:{order:["paid"]}},{stream:false,stream_options:{include_usage:true}},{messages:[{role:"user",content:[{type:"image_url",image_url:{url:"https://example.com"}}]}]}]){
     assert.ok((await send({...body,...extra})).status>=400);
   }
+  const stream=await send({...body,stream:true,stream_options:{include_usage:true},chat_template_kwargs:{preserve_thinking:true},name:"mausbot"});
+  assert.equal(stream.status,200);assert.match(stream.headers.get("content-type")!,/text\/event-stream/);
+  assert.equal(stream.headers.get("x-smartgateway-stream-mode"),"buffered");
+  assert.equal(stream.headers.get("x-smartgateway-ignored-option"),"chat_template_kwargs.preserve_thinking");
+  assert.equal(forwarded.stream,false);assert.equal(forwarded.stream_options,undefined);assert.equal(forwarded.chat_template_kwargs,undefined);assert.equal(forwarded.name,undefined);
+  const wire=await stream.text();const frames=wire.split("\n\n").filter(x=>x.startsWith("data: {")).map(x=>JSON.parse(x.slice(6)));
+  assert.equal(frames[0].choices[0].delta.content,"test");assert.equal(frames[0].choices[0].delta.tool_calls[0].index,0);assert.equal(frames[0].choices[0].delta.reasoning_content,"reason");assert.equal(frames[1].choices[0].finish_reason,"tool_calls");assert.equal(frames[2].usage.prompt_tokens,1);assert.ok(wire.endsWith("data: [DONE]\n\n"));
+  const plain=await send({...body,stream:true});assert.equal(plain.status,200);assert.doesNotMatch(await plain.text(),/"usage"/);assert.equal(calls,3);
   await writeFile(path,JSON.stringify(evidence([{...free,pricing:{prompt:"1",completion:"0"}}])));
   assert.equal((await send(body)).status,403);
-  assert.equal(calls,1);
+  assert.equal(calls,3);
   assert.deepEqual((await (await fetch(base+"/models")).json()).data,[]);
  }finally{await handle.close();await new Promise<void>(r=>server.close(()=>r()));await rm(dir,{recursive:true,force:true});}
 });

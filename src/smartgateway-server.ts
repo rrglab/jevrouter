@@ -246,6 +246,18 @@ const send = (res: ServerResponse, status: number, value: unknown) => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" }); res.end(`${JSON.stringify(value)}\n`);
 };
 
+/** Adapt the transport locally; do not forward unverified provider-specific options. */
+function sendBufferedChatSse(res: ServerResponse, payload: unknown, includeUsage: boolean) {
+  const c = payload as {id:string;model:string;created:number;choices:Array<{index:number;message:{role?:string;content?:string|null;reasoning_content?:string;tool_calls?:Array<Record<string,unknown>>};finish_reason?:string|null}>;usage?:unknown};
+  if (!c || typeof c.id !== "string" || typeof c.model !== "string" || !Array.isArray(c.choices) || !c.choices.length || !c.choices.every(x=>x && x.message && Number.isInteger(x.index) && (x.message.tool_calls === undefined || Array.isArray(x.message.tool_calls))))
+    return send(res,502,{error:{message:"invalid upstream chat completion",type:"invalid_upstream_response"}});
+  const envelope={id:c.id,object:"chat.completion.chunk",created:c.created,model:c.model};
+  const frames:Record<string,unknown>[]=[{...envelope,choices:c.choices.map(({index,message:m})=>({index,delta:{role:m.role??"assistant",...(m.content==null?{}:{content:m.content}),...(typeof m.reasoning_content==="string"?{reasoning_content:m.reasoning_content}:{}),...(m.tool_calls?{tool_calls:m.tool_calls.map((tool,index)=>({...tool,index}))}:{})},finish_reason:null}))},{...envelope,choices:c.choices.map(({index,finish_reason})=>({index,delta:{},finish_reason:finish_reason??"stop"}))}];
+  if(includeUsage && c.usage) frames.push({...envelope,choices:[],usage:c.usage});
+  res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache","x-smartgateway-stream-mode":"buffered"});
+  res.end(frames.map(f=>"data: "+JSON.stringify(f)+"\n\n").join("")+"data: [DONE]\n\n");
+}
+
 /** Start the multiplexer on loopback. Only 127.0.0.1/[::1] binds are accepted. */
 export async function startSmartGateway(gateway: SmartGateway, options: { port: number; host?: string; ledgerPath?: string }): Promise<{ server: Server; url: string; close: () => Promise<void> }> {
   const host = options.host ?? "127.0.0.1";
@@ -267,10 +279,34 @@ export async function startSmartGateway(gateway: SmartGateway, options: { port: 
       }
       if (req.method === "POST" && parts[3] === "chat" && parts[4] === "completions") {
         const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        let bufferedSse=false,includeUsage=false;
+        if(gateway.config.upstreams[name]!.freeMarket){
+          if(!body || typeof body!=="object" || Array.isArray(body)) return send(res,400,{error:"invalid request body"});
+          if(Object.hasOwn(body,"name")){
+            if(typeof body.name!=="string") return send(res,400,{error:"invalid local request name"});
+            delete body.name;
+          }
+          if(Object.hasOwn(body,"chat_template_kwargs")){
+            const t=body.chat_template_kwargs as Record<string,unknown>|null;
+            if(!t || typeof t!=="object" || Array.isArray(t) || Object.keys(t).length!==1 || typeof t.preserve_thinking!=="boolean") return send(res,400,{error:"unsupported chat_template_kwargs"});
+            // Recognize this local-client hint, but do not claim upstream template support.
+            delete body.chat_template_kwargs;
+            res.setHeader("x-smartgateway-ignored-option","chat_template_kwargs.preserve_thinking");
+          }
+          if(Object.hasOwn(body,"stream") && typeof body.stream!=="boolean") return send(res,400,{error:"invalid stream"});
+          if(Object.hasOwn(body,"stream_options")){
+            const o=body.stream_options as Record<string,unknown>|null;
+            if(body.stream!==true || !o || typeof o!=="object" || Array.isArray(o) || Object.keys(o).some(k=>k!=="include_usage") || (Object.hasOwn(o,"include_usage") && typeof o.include_usage!=="boolean")) return send(res,400,{error:"unsupported stream_options"});
+            includeUsage=o.include_usage===true;
+            delete body.stream_options;
+          }
+          if(body.stream===true){bufferedSse=true;body.stream=false;}
+        }
         const { status, payload, entry } = await gateway.complete(name, body);
         res.setHeader("x-smartgateway-latency-ms", String(entry.latencyMs));
         res.setHeader("x-smartgateway-cost-usd", String(entry.costUsd));
         if (entry.retryAfterSeconds !== undefined) res.setHeader("retry-after", String(entry.retryAfterSeconds));
+        if(status===200 && bufferedSse) return sendBufferedChatSse(res,payload,includeUsage);
         return send(res, status, payload);
       }
       return send(res, 404, { error: "not_found" });
