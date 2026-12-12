@@ -433,3 +433,10 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for dev set
 ## License
 
 [MIT](LICENSE).
+
+### Energy-aware compute arbitrage
+
+`jevrouter compute energy-scout --zones DE-LU,DK1,NO4 --start 2026-01-01 --end 2026-01-02`
+collects attributed Energy-Charts.info day-ahead price observations in EUR/MWh. Missing and negative spot prices are preserved. These are not delivered electricity tariffs, GPU availability or purchase authorizations.
+
+The existing `compute arbitrage` offers accept optional `startAt` and `executionHours` inside the request deadline, and an optional `energy` object (billing: separate_metered; region; evidenceKind; meterRef; tariffRef; observedAt; validFrom; validUntil; kwhPerAttempt; fixedKwh; usdPerKwh). The separately billed facility energy is added to non-energy variable and fixed costs; never use this field for bundled API/cloud prices. Tariffs must cover the execution window and include applicable variable charges and currency conversion. The router compares expected cost per accepted job including retries, idle energy and switching. Spot data alone must not be used as a delivered tariff. Decisions remain analysis-only.

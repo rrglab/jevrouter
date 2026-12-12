@@ -13,14 +13,31 @@ export interface ArbitrageOffer {
   evidenceRef: string; quoteRef: string; verifiedAt: string; expiresAt: string;
   attempts: number; accepted: number; p95Ms: number;
   measuredAttemptsPerHour: number; availableHours: number; maxAttempts: number;
-  /** All-in marginal attempt cost, including variable compute, energy, transfer, and verification. */
+  /** All-in marginal attempt cost; excludes separately metered electricity only when energy is supplied. */
   variableUsdPerAttempt: number;
   /** Entire incremental reservation/operating cost for this window, even if idle. */
   fixedUsd: number;
+  /** Separately billed electricity only; fixedUsd must also exclude this electricity. */
+  energy?: MeteredEnergy;
+  startAt?: string;
+  executionHours?: number;
   /** Explicit additional switching / migration / setup cost. */
   switchingUsd: number;
   /** Must be independently confirmed for the requested workload/window. */
   available: boolean; termsApproved: boolean; privacyApproved: boolean;
+}
+export interface MeteredEnergy {
+  billing: "separate_metered";
+  region: string;
+  evidenceKind: "observed" | "scenario";
+  meterRef: string; tariffRef: string;
+  observedAt: string; validFrom: string; validUntil: string;
+  /** Facility-level incremental kWh per attempt, including cooling. */
+  kwhPerAttempt: number;
+  /** Facility-level idle/reservation kWh over the execution window. */
+  fixedKwh: number;
+  /** Delivered tariff in USD/kWh, including applicable variable charges. */
+  usdPerKwh: number;
 }
 const num = (n: number, min: number, max = Number.MAX_VALUE) =>
   typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
@@ -50,8 +67,13 @@ export function compareComputeArbitrage(request: ArbitrageRequest, offers: reado
     if (!request.allowedRegions.includes(o.region) || o.termsApproved !== true || o.privacyApproved !== true) return reject("policy");
     const verified = Date.parse(o.verifiedAt), expires = Date.parse(o.expiresAt);
     const end = +now + request.windowHours*3600000;
+    const start = o.startAt === undefined ? +now : Date.parse(o.startAt);
+    const hours = o.executionHours ?? request.windowHours;
+    const finish = start + hours*3600000;
+    if (!Number.isFinite(start) || start < +now || !num(hours, Number.EPSILON) || !Number.isFinite(finish) || finish > end)
+      return reject("invalid_execution_window");
     if (!Number.isFinite(end) || !str(o.evidenceRef) || !str(o.quoteRef) ||
-      !Number.isFinite(verified) || verified > +now || (+now-verified)/3600000 > request.maxEvidenceAgeHours || !Number.isFinite(expires) || expires < end || o.available !== true)
+      !Number.isFinite(verified) || verified > +now || (+now-verified)/3600000 > request.maxEvidenceAgeHours || !Number.isFinite(expires) || expires < finish || o.available !== true)
       return reject("unverified_or_unavailable_window");
     if (!integer(o.attempts, request.minSamples) || !integer(o.accepted, 0) || o.accepted > o.attempts ||
       !num(o.p95Ms, 0) || !num(o.measuredAttemptsPerHour, Number.EPSILON) ||
@@ -60,12 +82,29 @@ export function compareComputeArbitrage(request: ArbitrageRequest, offers: reado
     const lower = acceptanceLower95(o.accepted, o.attempts);
     if (lower < request.minQuality || o.p95Ms > request.maxP95Ms) return reject("quality_or_latency");
     const attempts = Math.ceil(request.acceptedJobs/lower);
-    const capacity = Math.min(o.maxAttempts, Math.floor(o.measuredAttemptsPerHour * Math.min(o.availableHours,request.windowHours)));
+    const capacity = Math.min(o.maxAttempts, Math.floor(o.measuredAttemptsPerHour * Math.min(o.availableHours,hours)));
     if (!Number.isSafeInteger(attempts) || !Number.isSafeInteger(capacity) || attempts > capacity) return reject("insufficient_capacity");
-    const cost = o.fixedUsd + o.switchingUsd + attempts*o.variableUsdPerAttempt;
+    let energyUsd = 0;
+    let energyKwh: number | null = null;
+    if (o.energy !== undefined) {
+      const e = o.energy;
+      if (!e || e.billing !== "separate_metered" || o.hardware === "api" || e.region !== o.region ||
+        e.evidenceKind !== request.evidenceKind || !str(e.meterRef) || !str(e.tariffRef) ||
+        !num(e.kwhPerAttempt,Number.EPSILON) || !num(e.fixedKwh,0) || !num(e.usdPerKwh,0))
+        return reject("invalid_energy_evidence");
+      const observed = Date.parse(e.observedAt), from = Date.parse(e.validFrom), until = Date.parse(e.validUntil);
+      if (![observed,from,until].every(Number.isFinite) || observed > +now ||
+        (+now-observed)/3600000 > request.maxEvidenceAgeHours || from > start || until < finish)
+        return reject("energy_tariff_not_valid_for_window");
+      energyKwh = attempts*e.kwhPerAttempt + e.fixedKwh;
+      energyUsd = energyKwh*e.usdPerKwh;
+      if (!Number.isFinite(energyKwh) || !Number.isFinite(energyUsd)) return reject("invalid_energy_cost");
+    }
+    const cost = o.fixedUsd + o.switchingUsd + attempts*o.variableUsdPerAttempt + energyUsd;
     if (!Number.isFinite(cost) || cost > request.maxTotalUsd) return reject("budget");
     return {id:o.id,hardware:o.hardware,qualified:true as const,reason:"qualified",estimatedTotalUsd:cost,
       estimatedUsdPerAcceptedJob:cost/request.acceptedJobs, acceptanceLower95:lower, attempts, capacity,
+      energyUsd, energyKwh, energyTariffRef:o.energy?.tariffRef ?? null, energyMeterRef:o.energy?.meterRef ?? null, startAt:new Date(start).toISOString(), finishAt:new Date(finish).toISOString(),
       p95Ms:o.p95Ms, evidenceRef:o.evidenceRef,quoteRef:o.quoteRef};
   });
   const ranked = evaluated.filter(o=>o.qualified).sort((a,b)=>a.estimatedTotalUsd-b.estimatedTotalUsd ||
@@ -79,5 +118,6 @@ export function compareComputeArbitrage(request: ArbitrageRequest, offers: reado
     evaluated,ranked,limitations:["Confidence bound on acceptance is not a guarantee of batch completion.",
       "Input evidence and quote scope require independent verification; no reservation or execution.",
       "Single-offer comparison: shared quotas are not summed; hybrid paths must be benchmarked end to end.",
-      "Estimated savings are not realized or billable savings."]};
+      "Estimated savings are not realized or billable savings.",
+      "Separate electricity requires facility-level metering and a delivered tariff; spot observations alone are not a delivered tariff. No double counting with bundled compute."]};
 }

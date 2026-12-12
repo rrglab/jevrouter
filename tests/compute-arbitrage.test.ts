@@ -17,3 +17,25 @@ test("no baseline means no savings claim",()=>assert.equal(compare([cpu]).estima
 test("zero marginal price still needs quota and fixed costs",()=>{assert.equal(compare([{...cpu,variableUsdPerAttempt:0,maxAttempts:0}]).status,"abstain");assert.equal(compare([{...cpu,variableUsdPerAttempt:0}]).ranked[0]?.estimatedTotalUsd,2);});
 test("small sample quality uncertainty and invalid counts",()=>{assert.ok(acceptanceLower95(30,30)<acceptanceLower95(200,200));assert.throws(()=>acceptanceLower95(2,1));});
 test("duplicate offers and invalid request",()=>{assert.throws(()=>compare([cpu,cpu]));assert.throws(()=>compare([cpu],{...req,acceptedJobs:0}));});
+
+const energy = {billing:"separate_metered" as const,region:"test",evidenceKind:"scenario" as const,meterRef:"meter",tariffRef:"tariff",observedAt:now.toISOString(),validFrom:now.toISOString(),validUntil:"2026-01-01T03:00:00Z",kwhPerAttempt:1,fixedKwh:2,usdPerKwh:.01};
+test("energy shifts regional or time-window choice with fixed and variable energy counted",()=>{
+ const a={...cpu,id:"cheap",energy};
+ const b={...cpu,id:"expensive",energy:{...energy,usdPerKwh:.5}};
+ const r=compare([a,b]);assert.equal(r.selectedId,"cheap");
+ const best=r.ranked[0]!;assert.equal(best.energyKwh,best.attempts+2);
+ assert.ok(Math.abs(best.energyUsd-(best.attempts+2)*.01)<1e-9);
+});
+test("delayed work is eligible inside deadline only with covered tariff",()=>{
+ const a={...cpu,startAt:"2026-01-01T01:00:00Z",executionHours:1,energy:{...energy,validFrom:"2026-01-01T01:00:00Z"}};
+ assert.equal(compare([a]).status,"candidate");
+ assert.equal(compare([{...a,executionHours:2}]).status,"abstain");
+ assert.equal(compare([{...a,energy:{...a.energy,validUntil:"2026-01-01T01:30:00Z"}}]).status,"abstain");
+});
+test("separate electricity rejects stale, mismatched, incomplete and API evidence",()=>{
+ for(const e of [{...energy,region:"other"},{...energy,observedAt:"2025-12-30"},{...energy,tariffRef:""},{...energy,usdPerKwh:-1},{...energy,evidenceKind:"observed" as const}])
+  assert.equal(compare([{...cpu,energy:e}]).status,"abstain");
+ assert.equal(compare([{...cpu,hardware:"api",energy}]).status,"abstain");
+ assert.equal(compare([{...cpu,energy:{...energy,usdPerKwh:5}}]).status,"abstain");
+ assert.equal(compare([cpu]).ranked[0]?.energyKwh,null);
+});
