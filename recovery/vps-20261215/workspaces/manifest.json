@@ -1,0 +1,22 @@
+[
+  {
+    "workspace": "openface-jevrouter",
+    "source_head": "9df25bec96fa170813d07532f8f37c4e5fdd5f10",
+    "original_repo": "rrglab/jevrouter",
+    "status": "ARCHIVE_ONLY_UNREVIEWED",
+    "files": [
+      {
+        "path": "src/cli.ts",
+        "archive_path": "recovery/vps-20261215/workspaces/openface-jevrouter/src/cli.ts",
+        "sha256": "c60e8fa7078d97d2685a8eea58b229d09851cbe417b44aed9399a787bef145c9",
+        "bytes": 31020
+      }
+    ],
+    "already_identical_on_default": [
+      "src/compute-scout.ts",
+      "tests/compute-scout.test.ts"
+    ],
+    "held": [],
+    "notes": "Preservation of existing work; no tests rerun and no production activation."
+  }
+]
