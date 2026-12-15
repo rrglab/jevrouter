@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { CapabilityManifest, JevProvider, JevRawResponse } from "../src/types.js";
+import type { CapabilityManifest, JevProvider, JevRawResponse, RouterPolicy } from "../src/types.js";
 import { JevRouter } from "../src/router.js";
 
 class FixedProvider implements JevProvider {
@@ -45,7 +45,7 @@ test("actor permission is the causal reason a preferred capability is filtered",
       },
     },
   };
-  const policy = { min_confidence: 0.5, allowed_risk_levels: ["low"] as const };
+  const policy: RouterPolicy = { min_confidence: 0.5, allowed_risk_levels: ["low"] };
 
   // Counterfactual pair: same provider output, candidates, availability, risk,
   // and confidence. Only the actor's permission set changes.
