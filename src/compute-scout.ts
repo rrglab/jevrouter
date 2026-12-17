@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { AWESOME_FREE_API_ROOT, AWESOME_FREE_API_REVISION, discoverAwesomeFreeApis } from "./awesome-free-ai-apis.js";
 import { discoverFreeLlmCatalog } from "./freellmapi-catalog.js";
 import { MARKET_MAP_URL, MARKET_MAP_IMPORTED_AT, marketMapLeads } from "./inference-market-map.js";
 
 /** Source observations are NOT normalized, deliverable ComputeSnapshot capacity. */
-export const COMPUTE_SCOUT_SOURCES = ["akash", "openrouter", "nous", "salad", "vast", "runpod", "lambda", "shadeform", "zerogpu", "freellmapi", "inference_market_map", "models_dev", "deepinfra", "zerogpu_ai", "openface"] as const;
+export const COMPUTE_SCOUT_SOURCES = ["akash", "openrouter", "nous", "salad", "vast", "runpod", "lambda", "shadeform", "zerogpu", "freellmapi", "inference_market_map", "models_dev", "deepinfra", "zerogpu_ai", "openface", "awesome_free_ai_apis"] as const;
 export type ComputeScoutSource = typeof COMPUTE_SCOUT_SOURCES[number];
 
 export interface ComputeMarketObservation {
@@ -357,6 +358,16 @@ export async function collectComputeMarket(options: ComputeScoutOptions = {}, de
         }
         if (!seen.size) throw new Error("OpenFace model catalog empty");
         partial = true; // Archive listings are not inference capacity, trust attestations or availability.
+       } else if (source === "awesome_free_ai_apis") {
+        const catalog = await discoverAwesomeFreeApis(transport,timeoutMs);
+        const unknown = {region:null,country:null,gpuType:null,availableGpus:null,availability:null,priceUsdPerGpuHour:null,priceUsdPerMillionInputTokens:null,priceUsdPerMillionOutputTokens:null,capacityBasis:"catalog_only" as const};
+        for (const provider of catalog.providers) observations.push(record(source,AWESOME_FREE_API_ROOT+"providers.json",now,{
+          ...unknown,reference:provider.id,kind:"supplier_lead",details:{name:provider.name,tier:provider.tier,website:provider.site,baseUrl:provider.baseUrl,quota:provider.quota,rateLimit:provider.rateLimit,upstreamVerified:provider.verified,card:provider.card,openaiCompatible:provider.openaiCompatible,authority:"none",advertised:"free_or_trial_unverified",upstreamRevision:AWESOME_FREE_API_REVISION,catalogDigest:catalog.providerDigest}
+        }));
+        for (const model of catalog.models) observations.push(record(source,AWESOME_FREE_API_ROOT+"models.json",now,{
+          ...unknown,reference:model.reference,kind:"model_catalog",details:{provider:model.provider,modelId:model.modelId,name:model.name,contextLength:model.context,authority:"none",advertised:"free_or_trial_unverified",upstreamRevision:AWESOME_FREE_API_REVISION,catalogDigest:catalog.modelDigest}
+        }));
+        partial = true; // Third-party listings do not establish entitlement, price, or measured quality.
       } else if (source === "freellmapi") {
         const catalog = await discoverFreeLlmCatalog(transport, new Date(now), timeoutMs);
         if (catalog.status !== "ok") throw new Error("signed public catalog unavailable or invalid");
