@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { AWESOME_FREE_API_ROOT, AWESOME_FREE_API_REVISION, AWESOME_FREE_API_SOURCE, discoverAwesomeFreeApis } from "./awesome-free-ai-apis.js";
 import { discoverFreeLlmCatalog } from "./freellmapi-catalog.js";
 import type { ComputeMarketSnapshot } from "./compute-scout.js";
 
@@ -47,7 +48,13 @@ export async function discoverCapacityLeads(fetcher: typeof fetch = fetch, now =
   }));
   const freeLlm = await discoverFreeLlmCatalog(fetcher, now);
   const {leads: freeLlmLeads, ...freeLlmStatus} = freeLlm;
-  return {observedAt,sources:[...results.map(({leads,...status})=>status),freeLlmStatus],leads:[...results.flatMap(r=>r.leads),...freeLlmLeads]};
+  const awesome = await discoverAwesomeFreeApis(fetcher).then(catalog => {
+    const make=(reference:string,kind:CapacityLead["kind"],filename:string):CapacityLead=>({source:AWESOME_FREE_API_SOURCE,reference,sourceUrl:AWESOME_FREE_API_ROOT+filename,upstreamRevision:AWESOME_FREE_API_REVISION,observedAt,kind,advertised:"free_or_trial_unverified",status:"discovered",authority:"none"});
+    const leads=[...catalog.providers.map(p=>make(p.id,"other","providers.json")),...catalog.models.map(m=>make(m.reference,"model","models.json"))];
+    return {source:AWESOME_FREE_API_SOURCE,status:"ok" as const,records:leads.length,leads};
+  }).catch(()=>({source:AWESOME_FREE_API_SOURCE,status:"unavailable" as const,records:0,leads:[] as CapacityLead[]}));
+  const {leads:awesomeLeads,...awesomeStatus}=awesome;
+  return {observedAt,sources:[...results.map(({leads,...status})=>status),freeLlmStatus,awesomeStatus],leads:[...results.flatMap(r=>r.leads),...freeLlmLeads,...awesomeLeads]};
 }
 export function marketCapacityLeads(snapshot: ComputeMarketSnapshot): CapacityLead[] {
   const digest = createHash("sha256").update(JSON.stringify({now:snapshot.observedAt,results:snapshot.sources,observations:snapshot.observations})).digest("hex");
@@ -56,7 +63,7 @@ export function marketCapacityLeads(snapshot: ComputeMarketSnapshot): CapacityLe
     const kind = o.kind === "model_catalog" ? "model" :
       o.kind === "gpu_capacity" || o.kind === "gpu_offer" || o.kind === "gpu_class" ? "gpu" : "other";
     const prices = kind === "model" ? [o.priceUsdPerMillionInputTokens,o.priceUsdPerMillionOutputTokens] : kind === "gpu" ? [o.priceUsdPerGpuHour] : [];
-    const advertised = prices.length > 0 && prices.every(p=>p === 0) ? "zero_price" : prices.some(p=>typeof p==="number" && p>0) ? "paid" : "unknown";
+    const advertised = o.source === AWESOME_FREE_API_SOURCE ? "free_or_trial_unverified" : prices.length > 0 && prices.every(p=>p === 0) ? "zero_price" : prices.some(p=>typeof p==="number" && p>0) ? "paid" : "unknown";
     return {source:o.source,reference:o.reference,sourceUrl:o.sourceUrl,observedAt:o.observedAt,kind,advertised,status:"discovered",authority:"none"};
   });
 }
