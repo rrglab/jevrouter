@@ -402,9 +402,12 @@ When Jev selects a filtered candidate, the router can choose the highest-probabi
 - The routing commands select capabilities without invoking them. Explicit `gateway serve/run/magpie-run` commands forward inference requests; `agent start` launches the configured host. These are execution paths, not decision-only operations.
 - Medium/high/critical capabilities require confirmation by default.
 - Missing permissions, unavailable capabilities and disallowed risk levels are hard filters.
+- Inline candidates (a name and description, no manifest id) keep the `risk`, `policy` and `permissions` they declare. `verification`, `availability`, `execution` and `metadata` are still decided by JevRouter, and supplying one of them is reported on stderr rather than dropped silently. An inline candidate that declares nothing stays low risk.
 - API keys are read from environment variables and never written to manifests or decision files.
+- Configured provider endpoints must use HTTPS. Cleartext HTTP is accepted only on loopback (localhost, 127.0.0.0/8, ::1), so keys and prompts are never sent unencrypted to remote or spoofed hosts.
 - Candidate provenance is separate from Jev probability; an unverified description can be visible for review without being treated as a verified host capability.
 - Decision files are append-only; rerunning a route creates a new decision ID.
+- `agent setup` and `init` add `.jevrouter/` to the project `.gitignore`, because decision and plan records contain raw prompts and stay local.
 - CLI routes call the provider live with cache disabled; SDK caching is opt-in (`{cache: true}`).
 
 ## Documentation
