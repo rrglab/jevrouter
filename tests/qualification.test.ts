@@ -132,3 +132,36 @@ test("admits qualified models with NOT_MEASURED or malformed discovery and react
   await adapter.route({ request: "write code", task_class: "coding" });
   assert.deepEqual([...provider.seen].sort(), ["model.capacities-malformed", "model.capacities-unmeasured"]);
 });
+
+test("admits qualified models with NOT_MEASURED, measured or malformed verified_zdr and tee attestations", async () => {
+  const provider = new RecordingProvider();
+  const adapter = new JustWorkAdapter(provider, [
+    model("model.attestations-unmeasured", {
+      status: "qualified",
+      task_classes: ["coding"],
+      measured_utility: 0.8,
+      evidence_source: "ori-eval/run-46",
+      verified_zdr: { status: "NOT_MEASURED" },
+      tee: { status: "NOT_MEASURED" },
+    }),
+    model("model.attestations-measured", {
+      status: "qualified",
+      task_classes: ["coding"],
+      measured_utility: 0.8,
+      evidence_source: "ori-eval/run-47",
+      verified_zdr: { status: "measured", evidence_source: "openrouter/verified-zdr", measured_at: "2026-12-24" },
+      tee: { status: "measured", evidence_source: "openrouter/tee-attestation", measured_at: "2026-12-24" },
+    }),
+    model("model.attestations-malformed", {
+      status: "qualified",
+      task_classes: ["coding"],
+      measured_utility: 0.8,
+      evidence_source: "ori-eval/run-48",
+      verified_zdr: { status: "banana" },
+      tee: "not-an-object",
+    }),
+  ], { min_confidence: 0 });
+
+  await adapter.route({ request: "write code", task_class: "coding" });
+  assert.deepEqual([...provider.seen].sort(), ["model.attestations-malformed", "model.attestations-measured", "model.attestations-unmeasured"]);
+});

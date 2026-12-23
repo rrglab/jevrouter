@@ -22,6 +22,10 @@ export interface ModelQualification {
   discovery?: CapacityMeasurement;
   /** Reactivation capacity of this configuration, measured separately from discovery. */
   reactivation?: CapacityMeasurement;
+  /** Verified ZDR attestation for the provider serving this model, measured separately from task performance. */
+  verified_zdr?: CapacityMeasurement;
+  /** TEE (hardware-enclave) serving attestation for the provider serving this model, measured separately. */
+  tee?: CapacityMeasurement;
 }
 
 /**
@@ -65,6 +69,8 @@ function readQualification(candidate: CapabilityManifest): ModelQualification | 
     ...(typeof value.compute === "string" ? { compute: value.compute } : {}),
     ...(readCapacityMeasurement(value.discovery) ? { discovery: readCapacityMeasurement(value.discovery) } : {}),
     ...(readCapacityMeasurement(value.reactivation) ? { reactivation: readCapacityMeasurement(value.reactivation) } : {}),
+    ...(readCapacityMeasurement(value.verified_zdr) ? { verified_zdr: readCapacityMeasurement(value.verified_zdr) } : {}),
+    ...(readCapacityMeasurement(value.tee) ? { tee: readCapacityMeasurement(value.tee) } : {}),
   };
 }
 
