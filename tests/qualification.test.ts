@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CapabilityManifest, JevProvider, JevRawResponse } from "../src/types.js";
 import { JustWorkAdapter } from "../src/justwork.js";
+import { readQualification } from "../src/qualification.js";
 
 class RecordingProvider implements JevProvider {
   readonly name = "recording";
@@ -164,4 +165,66 @@ test("admits qualified models with NOT_MEASURED, measured or malformed verified_
 
   await adapter.route({ request: "write code", task_class: "coding" });
   assert.deepEqual([...provider.seen].sort(), ["model.attestations-malformed", "model.attestations-measured", "model.attestations-unmeasured"]);
+});
+
+test("parses attestation evidence levels distinctly and never promotes a measured attestation", () => {
+  const parsed = readQualification(model("model.levels", {
+    status: "qualified",
+    verified_zdr: { status: "measured", evidence_source: "openrouter/verified-zdr", measured_at: "2026-12-24", evidence_level: "DECLARED" },
+    tee: { status: "measured", evidence_source: "openrouter/tee-attestation", measured_at: "2026-12-24", evidence_level: "ATTESTED" },
+  }));
+  assert.equal(parsed?.verified_zdr?.evidence_level, "DECLARED");
+  assert.equal(parsed?.tee?.evidence_level, "ATTESTED");
+
+  const verified = readQualification(model("model.levels-verified", {
+    status: "qualified",
+    verified_zdr: { status: "measured", evidence_source: "auditor/zdr-audit-2026q4", measured_at: "2026-12-24", evidence_level: "INDEPENDENTLY_VERIFIED" },
+  }));
+  assert.equal(verified?.verified_zdr?.evidence_level, "INDEPENDENTLY_VERIFIED");
+
+  // A measured attestation without a stated level stays at NOT_MEASURED:
+  // the measurement status alone never promotes it to a stronger level.
+  const unstated = readQualification(model("model.levels-unstated", {
+    status: "qualified",
+    verified_zdr: { status: "measured", evidence_source: "openrouter/verified-zdr", measured_at: "2026-12-24" },
+  }));
+  assert.equal(unstated?.verified_zdr?.evidence_level, "NOT_MEASURED");
+
+  // A NOT_MEASURED attestation carries no evidence, whatever level the
+  // record claims.
+  const claimed = readQualification(model("model.levels-claimed", {
+    status: "qualified",
+    verified_zdr: { status: "NOT_MEASURED", evidence_level: "INDEPENDENTLY_VERIFIED" },
+  }));
+  assert.equal(claimed?.verified_zdr?.evidence_level, "NOT_MEASURED");
+
+  // An unknown level is malformed and the attestation is dropped.
+  const malformed = readQualification(model("model.levels-malformed", {
+    status: "qualified",
+    verified_zdr: { status: "measured", evidence_level: "CERTIFIED" },
+  }));
+  assert.equal(malformed?.verified_zdr, undefined);
+});
+
+test("attestation evidence levels do not affect qualification", async () => {
+  const provider = new RecordingProvider();
+  const adapter = new JustWorkAdapter(provider, [
+    model("model.levels-plain-qualified", {
+      status: "qualified",
+      task_classes: ["coding"],
+      measured_utility: 0.8,
+      evidence_source: "ori-eval/run-49",
+      verified_zdr: { status: "NOT_MEASURED" },
+      tee: { status: "NOT_MEASURED" },
+    }),
+    model("model.levels-strong-unqualified", {
+      status: "unqualified",
+      task_classes: ["coding"],
+      verified_zdr: { status: "measured", evidence_source: "auditor/zdr-audit-2026q4", measured_at: "2026-12-24", evidence_level: "INDEPENDENTLY_VERIFIED" },
+      tee: { status: "measured", evidence_source: "auditor/tee-attestation", measured_at: "2026-12-24", evidence_level: "INDEPENDENTLY_VERIFIED" },
+    }),
+  ], { min_confidence: 0 });
+
+  await adapter.route({ request: "write code", task_class: "coding" });
+  assert.deepEqual(provider.seen, ["model.levels-plain-qualified"]);
 });
