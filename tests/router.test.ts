@@ -150,6 +150,7 @@ test("discovers MCP, Skill, CLI, and DSH capabilities into one manifest shape", 
   assert.equal(mcp[0]?.id, "mcp.fixture.search");
   assert.equal(skills[0]?.type, "skill");
   assert.equal(clis[0]?.type, "cli");
+  assert.equal(clis[0]?.verification?.status, "available");
   assert.equal(dsh[0]?.type, "dsh");
 });
 

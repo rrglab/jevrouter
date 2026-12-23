@@ -107,3 +107,28 @@ test("rejects malformed benchmark metrics instead of admitting them", async () =
   assert.equal(provider.seen.length, 0);
   assert.equal(result.route.status, "no_decision");
 });
+
+test("admits qualified models with NOT_MEASURED or malformed discovery and reactivation capacities", async () => {
+  const provider = new RecordingProvider();
+  const adapter = new JustWorkAdapter(provider, [
+    model("model.capacities-unmeasured", {
+      status: "qualified",
+      task_classes: ["coding"],
+      measured_utility: 0.8,
+      evidence_source: "ori-eval/run-44",
+      discovery: { status: "NOT_MEASURED" },
+      reactivation: { status: "NOT_MEASURED" },
+    }),
+    model("model.capacities-malformed", {
+      status: "qualified",
+      task_classes: ["coding"],
+      measured_utility: 0.8,
+      evidence_source: "ori-eval/run-45",
+      discovery: { status: "banana" },
+      reactivation: "not-an-object",
+    }),
+  ], { min_confidence: 0 });
+
+  await adapter.route({ request: "write code", task_class: "coding" });
+  assert.deepEqual([...provider.seen].sort(), ["model.capacities-malformed", "model.capacities-unmeasured"]);
+});

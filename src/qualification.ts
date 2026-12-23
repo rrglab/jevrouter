@@ -18,6 +18,32 @@ export interface ModelQualification {
   latency_ms?: number;
   /** Compute profile used for the measured run. */
   compute?: string;
+  /** Discovery capacity of this configuration, measured separately from task performance. */
+  discovery?: CapacityMeasurement;
+  /** Reactivation capacity of this configuration, measured separately from discovery. */
+  reactivation?: CapacityMeasurement;
+}
+
+/**
+ * One separately measured capacity, with its own evidence. The status is
+ * NOT_MEASURED until a qualified measurement exists; no other profile field
+ * is ever mapped into a capacity measurement.
+ */
+export interface CapacityMeasurement {
+  status: "NOT_MEASURED" | "measured";
+  evidence_source?: string;
+  measured_at?: string;
+}
+
+function readCapacityMeasurement(raw: unknown): CapacityMeasurement | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const value = raw as Record<string, unknown>;
+  if (value.status !== "NOT_MEASURED" && value.status !== "measured") return undefined;
+  return {
+    status: value.status,
+    ...(typeof value.evidence_source === "string" ? { evidence_source: value.evidence_source } : {}),
+    ...(typeof value.measured_at === "string" ? { measured_at: value.measured_at } : {}),
+  };
 }
 
 function readQualification(candidate: CapabilityManifest): ModelQualification | null {
@@ -37,6 +63,8 @@ function readQualification(candidate: CapabilityManifest): ModelQualification | 
     ...(typeof value.cost === "number" ? { cost: value.cost } : {}),
     ...(typeof value.latency_ms === "number" ? { latency_ms: value.latency_ms } : {}),
     ...(typeof value.compute === "string" ? { compute: value.compute } : {}),
+    ...(readCapacityMeasurement(value.discovery) ? { discovery: readCapacityMeasurement(value.discovery) } : {}),
+    ...(readCapacityMeasurement(value.reactivation) ? { reactivation: readCapacityMeasurement(value.reactivation) } : {}),
   };
 }
 

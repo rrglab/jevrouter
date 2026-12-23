@@ -1,5 +1,5 @@
 export type CapabilityType = "skill" | "mcp_tool" | "cli" | "dsh" | "model" | "subagent";
-export type CapabilityVerification = "verified" | "discovered" | "unverified" | "unknown";
+export type CapabilityVerification = "verified" | "available" | "discovered" | "unverified" | "unknown";
 export type RiskLevel = "low" | "medium" | "high" | "critical";
 export type DecisionStatus = "selected" | "needs_confirmation" | "no_decision";
 

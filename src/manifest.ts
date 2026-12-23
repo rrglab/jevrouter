@@ -34,7 +34,7 @@ export function validateManifest(input: unknown, source = "manifest"): Capabilit
     throw new Error(`${source}: risk.level is invalid`);
   }
   const verification = value.verification as Record<string, unknown> | undefined;
-  if (verification?.status !== undefined && !["verified", "discovered", "unverified", "unknown"].includes(String(verification.status))) {
+  if (verification?.status !== undefined && !["verified", "available", "discovered", "unverified", "unknown"].includes(String(verification.status))) {
     throw new Error(`${source}: verification.status is invalid`);
   }
   return {

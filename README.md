@@ -47,7 +47,8 @@ The key contract is simple: **Jev owns the decision probabilities; JevRouter own
 - **One call or a plan** — `route` answers one question; `plan` answers "which capability handles step 1..N" with serial, batch, and decomposed strategies.
 - **Every surface** — models, subagents, Skills, MCP tools, CLIs, DSH plugins share one routing contract.
 - **Receipts by default** — append-only decision/plan files with provenance hashes; what was decided, why, and at what confidence is always auditable.
-- **Capability trust is explicit** — discovered and caller-supplied candidates carry verification status; strict projects can set `require_verified_candidates` to prevent unverified descriptions from being selected.
+- **Capability trust is explicit** — discovered and caller-supplied candidates carry verification status; strict projects can set `require_verified_candidates` to prevent unverified descriptions from being selected. A CLI that answers `--help` is reported as `available`, not `verified`: the answer documents availability, not verified functionality.
+- **Capacities are measured separately** — a model qualification profile can carry `discovery` and `reactivation` capacity measurements, each with its own evidence source and measurement time. Both are `NOT_MEASURED` until a qualified measurement exists, and task performance is never mapped into them.
 
 ![JevRouter Architecture](docs/assets/jevrouter-architecture.png)
 

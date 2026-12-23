@@ -56,7 +56,7 @@ export async function discoverClis(commands: string[], timeoutMs = 3_000): Promi
       type: "cli",
       version: "discovered",
       description: firstParagraph(help) ?? `CLI command ${command}`,
-      verification: { status: available ? "verified" : "unknown", source: "cli_discovery", checked_at: new Date().toISOString() },
+      verification: { status: available ? "available" : "unknown", source: "cli_discovery", checked_at: new Date().toISOString() }, // a --help answer documents availability, not verified functionality
       availability: { available, reason, command, healthcheck: true },
       risk: { level: "medium", categories: ["external_process"] },
       execution: { mode: "cli", target: rawCommand, dry_run: true },
