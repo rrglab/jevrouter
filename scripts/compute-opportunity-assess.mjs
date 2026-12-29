@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from "node:fs/promises";
 import { assessComputePortfolio, marketContext } from "./compute-market-signals.mjs";
+import { optimizeEnergySchedule } from "./compute-energy-schedule.mjs";
 
 function flag(name) {
   const index = process.argv.indexOf(name);
@@ -16,6 +17,10 @@ export async function main() {
     ...assessComputePortfolio(candidates),
     marketSignals: marketContext(),
   };
+  if (!Array.isArray(document) && Object.hasOwn(document, "schedule")) {
+    const candidate = candidates.find(c => c.id === document.schedule?.candidateId);
+    report.energySchedule = optimizeEnergySchedule(candidate, document.schedule);
+  }
   const serialized = `${JSON.stringify(report, null, 2)}\n`;
   const output = flag("--out");
   if (output) {

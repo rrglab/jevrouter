@@ -160,6 +160,19 @@ node scripts/compute-opportunity-assess.mjs --input examples/compute-energy-oppo
 All example amounts are synthetic. The result distinguishes scenarios from unverified observed candidates, includes break-even revenue per paid GPU-hour and net value per consumed MWh, and does not pretend compute is energy storage. A real project needs independent verification of available operating hours, GPU ownership, power and export rights, workload benchmarks, buyers, contract prices, financing and liquidity. It never authorizes or performs a purchase, grid switch, reservation or deployment.
 
 
+### Energy–Compute hourly scheduling (experimental)
+
+The opportunity assessment optionally accepts a top-level `schedule` linked to an existing **scenario** candidate. It models a fixed full-load GPU fleet with hourly facility energy (GPU load × PUE), available Wh, incremental tariff in milli-USD/kWh, required active hours, cumulative deadlines, and a consecutive-hours limit (a scheduling constraint, not a validated thermal model). It does not alter annual opportunity economics or establish actual available power, buyer demand, or savings.
+
+```bash
+python3 -m venv /tmp/jevrouter-gekko
+/tmp/jevrouter-gekko/bin/python -m pip install -r integrations/gekko/requirements.txt
+JEVROUTER_GEKKO_PYTHON=/tmp/jevrouter-gekko/bin/python node scripts/compute-opportunity-assess.mjs --input examples/compute-energy-schedule-scenario.json
+JEVROUTER_GEKKO_PYTHON=/tmp/jevrouter-gekko/bin/python node --test tests/compute-energy-schedule.test.mjs
+```
+
+The optional GEKKO 2.0.0 bridge runs locally only, selects EOPT (default), CPOPT or APOPT by name, and uses a bounded timeout. A separate JavaScript integer dynamic program checks feasibility and exact optimality for the limited horizon (1–24 hourly slots); only a verified optimum is returned as an analysis-only candidate. Missing dependencies, malformed/failed solver results, relaxed or suboptimal answers abstain; infeasible scenarios return no schedule. Standard tests do not require GEKKO; the three real-solver tests are enabled with the Python environment variable above. No automatic installation, remote solving, reservation, equipment control, or dispatch. CPOPT is beta and distributed as a binary; EOPT shares its numerical routines, so they are not independent verifiers.
+
 ### Intelligence Yield: subscription quota routing
 
 World Commander persists a job's objective and checkpoint; JevRouter ranks
